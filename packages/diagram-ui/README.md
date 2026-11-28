@@ -62,6 +62,12 @@ In a Lit/HTML template the same element is just:
 <om-graphical-layout .layout=${layout}></om-graphical-layout>
 ```
 
+The first layout auto-fits: zoom and pan are set so the content fills the
+viewport. To reopen at a view saved earlier, set `initialView` (a `ViewState`,
+`{ zoom, panX, panY }`) before that first layout arrives; it is applied in
+place of the fit. Save the view from `om-view-change`, which `<om-scene>`
+emits on every user pan/zoom and which bubbles out of the layout.
+
 ## Element catalog
 
 | Element | Role |

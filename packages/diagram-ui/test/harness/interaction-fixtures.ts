@@ -7,6 +7,7 @@ import type { OmGraphicalLayout } from "../../src/graphical-layout/graphical-lay
 import type { OmScene } from "../../src/scene/scene.component.js";
 import type { PickerFn } from "../../src/interaction/interaction-manager.js";
 import type { SnapGrid } from "../../src/interaction/snap-math.js";
+import type { ViewState } from "../../src/scene/view-math.js";
 import { tagEntity } from "../../src/interaction/node-keys.js";
 import { emptyLayout } from "./layout-fixtures.js";
 
@@ -60,6 +61,7 @@ export interface MountOptions {
   readonly?: boolean;
   /** `[0, 0]` isolates a path from grid snapping. */
   gridSnap?: SnapGrid;
+  initialView?: ViewState;
 }
 
 /**
@@ -80,6 +82,7 @@ export async function mountLayout(
     el.gridSnap = opts.gridSnap;
   }
   el.readonly = opts.readonly ?? false;
+  el.initialView = opts.initialView;
   el.layout = opts.layout ?? emptyLayout();
   document.body.appendChild(el);
   teardowns.push(() => el.remove());
