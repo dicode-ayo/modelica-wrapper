@@ -13,6 +13,7 @@ import {
   postFromHost,
   rendered,
 } from "./vscode-api.fixture.js";
+import { getVsCodeApi } from "./vscode-api.js";
 
 const host = installVsCodeApi<WebviewToExtension, ExtensionToWebview>();
 
@@ -161,5 +162,31 @@ describe("<om-webview-root>", () => {
       { type: "copySelection", keys },
       { type: "paste" },
     ]);
+  });
+
+  describe("view persistence", () => {
+    const VIEW = { zoom: 12.5, panX: 40, panY: -25 };
+    const api = () => getVsCodeApi<WebviewToExtension>();
+
+    it("opens the diagram at the view held in webview state", async () => {
+      api().setState({ view: VIEW });
+      const root = await mount();
+      expect(child(root, "om-graphical-layout").initialView).toEqual(VIEW);
+    });
+
+    it("leaves the diagram to auto-fit when webview state holds no valid view", async () => {
+      api().setState({ view: { ...VIEW, zoom: 0 } });
+      const root = await mount();
+      expect(child(root, "om-graphical-layout").initialView).toBeUndefined();
+    });
+
+    it("writes a pan/zoom into webview state without dropping other keys", async () => {
+      api().setState({ other: "kept" });
+      const root = await mount();
+      child(root, "om-graphical-layout").dispatchEvent(
+        new CustomEvent("om-view-change", { detail: VIEW, bubbles: true }),
+      );
+      expect(api().getState()).toEqual({ other: "kept", view: VIEW });
+    });
   });
 });
