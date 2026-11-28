@@ -17,6 +17,7 @@ import "../debug/perf-hud.component.js";
 import "../context-menu/context-menu.component.js";
 import "../keymap-help/keymap-help.component.js";
 import type { OmScene, RendererFactory } from "../scene/scene.component.js";
+import type { ViewState } from "../scene/view-math.js";
 import type { TextMode } from "../primitives/text-mode.js";
 import type { OmConnector } from "../connector/connector.component.js";
 import type { OmComponent } from "../component/component.component.js";
@@ -628,8 +629,9 @@ export class OmGraphicalLayout extends LitElement {
     }
     // First layout → auto-fit so icons fill the viewport. Mirrors the
     // OMEdit / dyad-ui behaviour where opening a diagram zooms to its
-    // content. Once the user pans / zooms manually we never re-fit
-    // automatically; they can call `fitToContent()` to redo it.
+    // content, unless `initialView` restores a saved one. Once the user
+    // pans / zooms manually we never re-fit automatically; they can call
+    // `fitToContent()` to redo it.
     if (changed.has("layout") && !this.hasAutoFit && this.layout) {
       // Defer until after the scene has finished its own firstUpdated
       // so `clientToDiagram` / canvas size are valid.
@@ -639,15 +641,36 @@ export class OmGraphicalLayout extends LitElement {
 
   private hasAutoFit = false;
 
+  /**
+   * The view to open the first layout at in place of auto-fitting, e.g. one
+   * the host persisted across a reload. Read only for that first layout.
+   */
+  @property({ attribute: false })
+  initialView: ViewState | undefined = undefined;
+
   private async scheduleAutoFit(): Promise<void> {
     await this.updateComplete;
     await new Promise((r) => requestAnimationFrame(r));
     if (this.hasAutoFit) {
       return;
     }
-    if (this.fitToContent()) {
+    const opened = this.initialView
+      ? this.applyView(this.initialView)
+      : this.fitToContent();
+    if (opened) {
       this.hasAutoFit = true;
     }
+  }
+
+  private applyView(view: ViewState): boolean {
+    const sceneEl = this.sceneEl;
+    if (!sceneEl) {
+      return false;
+    }
+    sceneEl.zoom = view.zoom;
+    sceneEl.panX = view.panX;
+    sceneEl.panY = view.panY;
+    return true;
   }
 
   /** Re-fetch the nested diagrams built from `className`; `null` for all. */

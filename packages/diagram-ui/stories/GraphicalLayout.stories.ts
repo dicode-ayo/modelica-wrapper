@@ -139,3 +139,27 @@ export const HiddenComponent: Story = {
     </div>
   `,
 };
+
+/**
+ * A layout opened with a view the host restored from webview state: zoomed
+ * in on `inertia1` / `springdamper1` rather than fitted to all three blocks.
+ */
+export const RestoredView: Story = {
+  args: { readonly: true },
+  render: (): TemplateResult => html`
+    <div class="om-story">
+      <h3>&lt;om-graphical-layout&gt; — restored view</h3>
+      <p style="font-size:11px;color:#666;margin:4px 0;">
+        <code>initialView</code> is set, so the first layout opens at that zoom
+        and pan instead of auto-fitting to its content.
+      </p>
+      <div class="om-story-canvas-host" style="height: 540px;">
+        <om-graphical-layout
+          .layout=${sampleLayout()}
+          .initialView=${{ zoom: 14, panX: 25, panY: 12 }}
+          readonly
+        ></om-graphical-layout>
+      </div>
+    </div>
+  `,
+};

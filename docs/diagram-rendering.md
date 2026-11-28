@@ -132,6 +132,13 @@ property; layout-op helpers (`applyDeltaMove`, `applyComponentExtent`,
 whether to commit them (and snapshot for undo). There is no undo logic in the
 webview — see the [persistence/undo model](architecture.md#persistence--undo-model).
 
+Zoom/pan is the one piece of view state that survives a window reload or tab
+restore. The diagram webview writes each `om-view-change` into its own
+`acquireVsCodeApi().setState()` bag (`webview/view-persistence.ts`), with no
+host round trip, and hands what `getState()` returns back to
+`<om-graphical-layout>` as `initialView`. Auto-fit runs only when there is no
+valid view to restore. Selection and an open parameter modal are not kept.
+
 ## Step 3b — SVG rendering (`diagram-svg`)
 
 [diagram-svg](../packages/diagram-svg) is a pure function:

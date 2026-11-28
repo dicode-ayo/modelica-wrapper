@@ -36,6 +36,7 @@ import {
   type ParameterFormSubmitDetail,
   type ParameterPanelFocusDetail,
   type ToolId,
+  type ViewState,
 } from "@dicode/diagram-ui";
 
 import { assertUnreachable } from "@dicode/modelica-lang-core";
@@ -49,6 +50,7 @@ import type {
   ParameterFormKind,
   WebviewToExtension,
 } from "./protocol.js";
+import { readPersistedView, withPersistedView } from "./view-persistence.js";
 import { getVsCodeApi, type VsCodeApi } from "./vscode-api.js";
 
 // Injected by esbuild `define`. Captures the build's wall-clock time so we
@@ -131,6 +133,7 @@ class OmWebviewRoot extends LitElement {
     this.nestedDiagramRequests.request(className);
 
   private vscode: VsCodeApi<WebviewToExtension> | null = null;
+  private restoredView: ViewState | undefined = undefined;
   private get diagram(): OmGraphicalLayout | null {
     return this.renderRoot.querySelector("om-graphical-layout");
   }
@@ -138,6 +141,7 @@ class OmWebviewRoot extends LitElement {
   override connectedCallback(): void {
     super.connectedCallback();
     this.vscode = getVsCodeApi<WebviewToExtension>();
+    this.restoredView = readPersistedView(this.vscode.getState());
     window.addEventListener("message", this.onHostMessage);
     // `disconnectedCallback` is a DOM-removal hook; closing the panel tears the
     // iframe down without one, which would strand the last queued commit.
@@ -154,6 +158,12 @@ class OmWebviewRoot extends LitElement {
 
   private readonly onPageHide = (): void => {
     this.commits.flush();
+  };
+
+  private readonly onViewChange = (e: CustomEvent<ViewState>): void => {
+    const api = this.vscode;
+    if (api === null) return;
+    api.setState(withPersistedView(api.getState(), e.detail));
   };
 
   // The root cannot detect this for itself: a focus move is not dispatched to a
@@ -181,6 +191,7 @@ class OmWebviewRoot extends LitElement {
       <om-graphical-layout
         .layout=${this.layout}
         .nestedDiagramSource=${this.fetchNestedDiagram}
+        .initialView=${this.restoredView}
         host-managed-keys
         ?readonly=${this.readOnly}
         ?has-clipboard=${this.hasClipboard}
@@ -196,6 +207,7 @@ class OmWebviewRoot extends LitElement {
         @om-clipboard-request=${this.onClipboardRequest}
         @om-go-to-source=${this.onGoToSource}
         @om-open-diagram-request=${this.onOpenDiagramRequest}
+        @om-view-change=${this.onViewChange}
       ></om-graphical-layout>
       <om-overlay-stack anchor="top-right">
         <om-action-panel
