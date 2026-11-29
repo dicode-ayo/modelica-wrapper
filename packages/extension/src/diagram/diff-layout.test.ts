@@ -1575,6 +1575,32 @@ describe("diffLayouts — graphics", () => {
     ]);
   });
 
+  it("emits graphicsAdded for a drawn Text and Bitmap, content intact", () => {
+    const text: Shape = {
+      kind: "text",
+      extent: [
+        [0, 0],
+        [40, 10],
+      ],
+      textString: "Pump",
+      textColor: [0, 0, 0],
+    };
+    const bitmap: Shape = {
+      kind: "bitmap",
+      extent: [
+        [0, 20],
+        [40, 60],
+      ],
+      imageSource: "iVBORw0KGgo",
+    };
+    expect(
+      diffLayouts(withIcon([rect(0)]), withIcon([rect(0), text, bitmap])),
+    ).toEqual([
+      { kind: "graphicsAdded", layer: "icon", shape: text },
+      { kind: "graphicsAdded", layer: "icon", shape: bitmap },
+    ]);
+  });
+
   it("ignores inherited layers (only the host's own layer is editable)", () => {
     const prev = withIcon([rect(0)], "Ancestor");
     const next = withIcon([rect(0), rect(20)], "Ancestor");
