@@ -32,3 +32,4 @@ export type {
 } from "./defaults.js";
 
 export { hasDrawnShapes } from "./layers.js";
+export { bitmapSourceUrl } from "./bitmap-source.js";
