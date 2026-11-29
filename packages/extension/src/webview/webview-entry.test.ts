@@ -162,4 +162,21 @@ describe("<om-webview-root>", () => {
       { type: "paste" },
     ]);
   });
+
+  it("gates the single-letter shortcuts while the diagram's shape prompt is up", async () => {
+    const root = await mount();
+    host.clear();
+    // `<om-shape-prompt>` sits in the diagram's shadow tree; its composed
+    // focus report surfaces on the diagram element.
+    const diagram = child(root, "om-graphical-layout");
+    for (const focused of [true, false]) {
+      diagram.dispatchEvent(
+        new CustomEvent("om-panel-focus-change", { detail: { focused } }),
+      );
+    }
+    expect(host.posted).toEqual([
+      { type: "inputFocus", focused: true },
+      { type: "inputFocus", focused: false },
+    ]);
+  });
 });

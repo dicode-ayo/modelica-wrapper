@@ -7,7 +7,9 @@ import type { DiagramPoint } from "./gesture-mode.js";
  * interpretation — snapping, degeneracy guards, the polygon-preview-as-line
  * choice — and emits a ready-to-apply `Shape`. The host only places it: a
  * `draft` previews via `draftLayout`, a `commit` persists it, a `cancel`
- * drops the preview without creating anything.
+ * drops the preview without creating anything. A Text / Bitmap `commit` is
+ * finalized by the host (a string / image prompt) before it persists, and a
+ * dismissed prompt drops it the way a `cancel` does.
  */
 export type ToolDraw =
   | { phase: "draft"; shape: Shape }

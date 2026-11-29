@@ -3,16 +3,21 @@
  * (rubber-band + pick); the others arm a draw of that primitive. Sticky — a
  * tool stays armed until another is picked or it's disarmed.
  *
- * Draw tools split by gesture: extent tools (`rectangle` / `ellipse`) draw by
- * press-drag-release; poly tools (`line` / `polygon`) draw by multi-click,
- * placing one vertex per click.
+ * Draw tools split by gesture: extent tools (`rectangle` / `ellipse` /
+ * `text` / `bitmap`) draw by press-drag-release; poly tools (`line` /
+ * `polygon`) draw by multi-click, placing one vertex per click.
  */
-export type ExtentKind = "rectangle" | "ellipse";
+export type ExtentKind = "rectangle" | "ellipse" | "text" | "bitmap";
 export type PolyKind = "line" | "polygon";
 export type DrawKind = ExtentKind | PolyKind;
 export type ToolId = "select" | DrawKind;
 
-export const EXTENT_KINDS: readonly ExtentKind[] = ["rectangle", "ellipse"];
+export const EXTENT_KINDS: readonly ExtentKind[] = [
+  "rectangle",
+  "ellipse",
+  "text",
+  "bitmap",
+];
 export const POLY_KINDS: readonly PolyKind[] = ["line", "polygon"];
 
 /** Vertices a poly shape must keep — a line stays a segment, a polygon a

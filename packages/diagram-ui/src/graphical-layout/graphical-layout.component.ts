@@ -3,7 +3,7 @@ import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { ContextProvider } from "@lit/context";
 import { styleMap } from "lit/directives/style-map.js";
-import type { ClassDef, DiagramLayout } from "@dicode/omc-client";
+import type { ClassDef, DiagramLayout, Shape } from "@dicode/omc-client";
 import { assertUnreachable } from "@dicode/modelica-lang-core";
 import { omTokens } from "@dicode/ui-common";
 
@@ -93,6 +93,10 @@ import {
 } from "../interaction/snap-math.js";
 import type { ToolId } from "../interaction/tools.js";
 import type { ToolDraw } from "../interaction/tool-mode.js";
+import {
+  finalizeDrawnShape,
+  needsFinalize,
+} from "../shape-prompt/draw-finalize.js";
 import { emitEvent } from "../dom-event.js";
 import {
   LIBRARY_TREE_DRAG_FORMAT,
@@ -557,6 +561,7 @@ export class OmGraphicalLayout extends LitElement {
         @om-context-menu-close=${this.onContextMenuClose}
       ></om-context-menu>
       <om-keymap-help></om-keymap-help>
+      <om-shape-prompt></om-shape-prompt>
     `;
   }
 
@@ -1366,7 +1371,8 @@ export class OmGraphicalLayout extends LitElement {
    * (snapping, guards, preview kind); the host only places it into whichever
    * layer this view edits (icon vs diagram): a draft previews, a commit
    * persists, selects what was drawn, and disarms; a cancel drops the
-   * preview and stays armed.
+   * preview and stays armed. A Text / Bitmap commit stays a draft until its
+   * prompt is answered.
    */
   private onTool(draw: ToolDraw): void {
     if (this.readonly || !this.layout) {
@@ -1383,11 +1389,48 @@ export class OmGraphicalLayout extends LitElement {
       this.setInteractionState({ kind: "drawing" });
       return;
     }
+    if (needsFinalize(draw.shape)) {
+      this.draftLayout = next;
+      void this.finalizeDraw(this.layout, draw.shape);
+      return;
+    }
+    this.commitDraw(next, key);
+  }
+
+  private commitDraw(next: DiagramLayout, key: string): void {
     this.draftLayout = null;
     this.commitLayout(next);
     this.setSelection([key]);
     this.endInteraction();
     this.setActiveTool("select"); // one shape per arming
+  }
+
+  /**
+   * Commits a drawn Text / Bitmap once its prompt is answered, appended to the
+   * layout current by then (a host push may have landed meanwhile). A
+   * dismissed prompt drops the draft and stays armed, like a cancel; so does
+   * the view having switched class or layer, or turned readonly, while the
+   * prompt was up, since the shape was drawn for a view that is gone.
+   */
+  private async finalizeDraw(
+    drawnOn: DiagramLayout,
+    drawn: Shape,
+  ): Promise<void> {
+    const prompt = this.renderRoot.querySelector("om-shape-prompt");
+    const shape = prompt ? await finalizeDrawnShape(drawn, prompt) : null;
+    const layout = this.layout;
+    if (
+      shape === null ||
+      this.readonly ||
+      layout?.className !== drawnOn.className ||
+      layout.kind !== drawnOn.kind
+    ) {
+      this.draftLayout = null;
+      this.endInteraction();
+      return;
+    }
+    const { layout: next, key } = applyAddGraphic(layout, shape);
+    this.commitDraw(next, key);
   }
 
   /** The currently armed drawing tool. */

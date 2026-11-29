@@ -235,13 +235,14 @@ like a `package` (issue #345).
 | Change component class | — | `setElementType` | ✅ [open-diagram.ts](../packages/extension/src/diagram/open-diagram.ts) `pickClassToSwap` — candidates filtered by connection compatibility (issue #239, see below) |
 | Reset to defaults | — | `removeElementModifiers(keepRedeclares)` | ✅ [clear-modifiers.ts](../packages/extension/src/diagram/clear-modifiers.ts) |
 | Undo | — | shadow-buffer `WorkspaceEdit`, reversed by `loadString` on a foreign change | ⚠️ walks into stale session states (issue #602) |
+| Draw a shape | `graphicsAdded` | `writeClassGraphics` (the host's own layer only) | ✅ all six primitives. Rectangle / Ellipse / Line / Polygon commit on release; a Text / Bitmap first waits on `<om-shape-prompt>` ([draw-finalize.ts](../packages/diagram-ui/src/shape-prompt/draw-finalize.ts)) for its string / image, and a dismissed prompt drops the draft. A Text's string is a plain string-literal `textString`; a Bitmap inlines the picked file as bare base64 `imageSource` (no `data:` prefix), read in the webview with no host round-trip |
 
 **Change-class candidate filtering** ([change-class-filter.ts](../packages/extension/src/diagram/change-class-filter.ts), issue #239). `setElementType` swaps a component's class even when the new class drops a connector its existing `connect()` equations reference, leaving dangling connections. `pickClassToSwap` keeps only candidates that expose a matching port (name + connector type) for every currently-connected port. The component's own connectors are read from the layout catalog through its `classRef`, not its class name, so a `Foo#2` variant is not mistaken for `Foo` (issue #792). Each candidate's ports come from a cached `getElements` walk over its extends chain — never `getModelInstance`, which never returns for builtins like `String` and would stall the shared OMC socket. `getElements` reports only locally-declared elements and omits `extends` rows, so the chain is walked explicitly.
 
 **Missing / not implemented** (vs a full graphical editor):
-- **Text / Bitmap drawing** — both render, select, resize, restyle and
-  serialize, but no tool creates one: `ExtentKind` is `rectangle | ellipse`
-  ([tools.ts](../packages/diagram-ui/src/interaction/tools.ts)). Issue #384.
+- **Bitmap by reference** — the Bitmap draw tool only inlines the picked
+  image as `imageSource`; a `fileName` (`modelica://`) bitmap renders and
+  edits, but nothing creates one.
 - **Shape z-order editing** — primitives paint in annotation-array order, but
   nothing reorders that array (bring to front / send to back). Issue #328.
 - **Connection styling at render time** — `ConnectionLayout` carries
@@ -312,9 +313,6 @@ re-investigated:
 - Whether OMC exposes any reorder operation over a class's `graphics` array, or
   whether a reorder must be a whole-array rewrite through `addClassAnnotation`
   the way `writeClassGraphics` already does its add/modify/delete (issue #328).
-- Whether a `Bitmap` should persist as a `modelica://` `fileName` reference or
-  an inline base64 `imageSource`, and which OMEdit's bitmap dialog writes
-  (issue #384).
 
 ## Sources
 

@@ -31,7 +31,11 @@ import { colorToCss } from "./color.js";
 // Sub-path import: the evaluator subtree only, so the browser bundles
 // this renderer lands in don't drag the OMC transport along.
 import { expressionToString } from "@dicode/omc-client/eval";
-import { isBezierSmooth, isTextAlignment } from "@dicode/omc-client/shapes";
+import {
+  bitmapSourceUrl,
+  isBezierSmooth,
+  isTextAlignment,
+} from "@dicode/omc-client/shapes";
 import { ellipseArc, ellipseArcPathData } from "./ellipse-arc.js";
 import { linePatternToDashArray, resolveFill } from "./pattern.js";
 import {
@@ -591,7 +595,7 @@ function renderText(s: TextShape): string {
 
 function renderBitmap(s: BitmapShape): string {
   const { x, y, width, height } = extentToRect(s.extent);
-  const href = resolveBitmapHref(s);
+  const href = bitmapSourceUrl(s);
   if (!href) return "";
   // SVG <image> renders upside-down under the root scale(1,-1) — apply
   // the same flipped-frame matrix idiom we use for <text>. The bitmap's
@@ -599,21 +603,6 @@ function renderBitmap(s: BitmapShape): string {
   // image draws right-side-up while occupying the same extent box.
   const cy = y + height / 2;
   return `<image x="${x}" y="${y}" width="${width}" height="${height}" href="${escapeAttr(href)}" transform="matrix(1 0 0 -1 0 ${2 * cy})"/>`;
-}
-
-function resolveBitmapHref(s: BitmapShape): string | undefined {
-  const src = s.imageSource;
-  if (typeof src === "string" && src.length > 0) {
-    if (src.startsWith("data:")) return src;
-    // Detect raw base64 PNG signature so the consumer doesn't have to
-    // pre-wrap the producer's output. PNG base64 always starts `iVBOR`.
-    if (src.startsWith("iVBOR")) return `data:image/png;base64,${src}`;
-    return src;
-  }
-  if (typeof s.fileName === "string" && s.fileName.length > 0) {
-    return s.fileName;
-  }
-  return undefined;
 }
 
 // ---------- shared helpers ----------

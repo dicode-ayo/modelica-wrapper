@@ -223,6 +223,11 @@ export {
 } from "./keymap-help/keymap-help.component.js";
 export { commandsToKeymapHelpGroups } from "./keymap-help/keymap-help-items.js";
 export {
+  OmShapePrompt,
+  type ShapePromptMode,
+  type ShapePromptEvents,
+} from "./shape-prompt/shape-prompt.component.js";
+export {
   OmLibraryTree,
   LIBRARY_TREE_DRAG_FORMAT,
   type LibraryPlacementStartDetail,

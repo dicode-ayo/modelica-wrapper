@@ -1,6 +1,7 @@
 import { customElement, property } from "lit/decorators.js";
 import { ImageSource, Sprite, Texture, type Container } from "pixi.js";
 import type { BitmapShape } from "@dicode/omc-client";
+import { bitmapSourceUrl } from "@dicode/omc-client/shapes";
 
 import {
   OmShapePrimitive,
@@ -45,7 +46,7 @@ export class OmBitmap extends OmShapePrimitive {
     if (width <= 0 || height <= 0) {
       return;
     }
-    const url = resolveBitmapUrl(s);
+    const url = bitmapSourceUrl(s);
     if (!url) {
       return;
     }
@@ -100,21 +101,6 @@ export class OmBitmap extends OmShapePrimitive {
       },
     });
   }
-}
-
-function resolveBitmapUrl(s: BitmapShape): string | undefined {
-  const src = s.imageSource;
-  if (typeof src === "string" && src.length > 0) {
-    if (src.startsWith("data:")) return src;
-    // Raw base64 PNG signature: `iVBOR...`. Wrap it so the image loader
-    // recognises the encoding.
-    if (src.startsWith("iVBOR")) return `data:image/png;base64,${src}`;
-    return src;
-  }
-  if (typeof s.fileName === "string" && s.fileName.length > 0) {
-    return s.fileName;
-  }
-  return undefined;
 }
 
 declare global {
