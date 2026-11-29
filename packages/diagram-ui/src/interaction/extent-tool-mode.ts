@@ -26,7 +26,8 @@ function degenerate(e: Extent): boolean {
 }
 
 /**
- * Draws an extent primitive (rectangle / ellipse) by press-drag-release.
+ * Draws an extent primitive (rectangle / ellipse / text / bitmap) by
+ * press-drag-release.
  * The live drag box previews unsnapped on every move; the release snaps it to
  * the grid and commits, unless the drag is degenerate or grid-snapping
  * collapsed it onto a single line (either drops the preview and stays armed).

@@ -15,6 +15,11 @@ import type {
   ActionToolDetail,
   OmActionPanel,
 } from "../src/action-panel/action-panel.component.js";
+import {
+  EXTENT_KINDS,
+  POLY_KINDS,
+  type ToolId,
+} from "../src/interaction/tools.js";
 
 interface StoryArgs {
   anchor: ActionPanelAnchor;
@@ -25,6 +30,7 @@ interface StoryArgs {
   hideParameters: boolean;
   hideRotate: boolean;
   hideFlip: boolean;
+  tool: ToolId;
 }
 
 const meta: Meta<StoryArgs> = {
@@ -33,6 +39,10 @@ const meta: Meta<StoryArgs> = {
     anchor: {
       control: { type: "select" },
       options: ["top-right", "top-left", "bottom-right", "bottom-left"],
+    },
+    tool: {
+      control: { type: "select" },
+      options: ["select", ...EXTENT_KINDS, ...POLY_KINDS],
     },
   },
   render: ({
@@ -44,6 +54,7 @@ const meta: Meta<StoryArgs> = {
     hideParameters,
     hideRotate,
     hideFlip,
+    tool,
   }: StoryArgs): TemplateResult => html`
     <div
       style="position: relative; height: 320px; background: repeating-linear-gradient(45deg, #f5f5f5, #f5f5f5 8px, #ececec 8px, #ececec 16px); border-radius: 4px;"
@@ -72,12 +83,13 @@ const meta: Meta<StoryArgs> = {
         ?hide-parameters=${hideParameters}
         ?hide-rotate=${hideRotate}
         ?hide-flip=${hideFlip}
+        .tool=${tool}
       ></om-action-panel>
       <pre
         class="om-tool-status"
         style="position:absolute;left:8px;bottom:8px;margin:0;font-size:11px;color:#444;"
       >
-tool: select</pre>
+tool: ${tool}</pre>
     </div>
   `,
 };
@@ -95,6 +107,7 @@ const baseArgs: StoryArgs = {
   hideParameters: false,
   hideRotate: false,
   hideFlip: false,
+  tool: "select",
 };
 
 export const Default: Story = {
@@ -126,4 +139,14 @@ export const ParametersOnly: Story = {
     hideFlip: true,
   },
   parameters: { chromatic: { disableSnapshot: true } },
+};
+
+/** The Text tool armed: the draw split's main half shows its glyph. */
+export const TextToolArmed: Story = {
+  args: { ...baseArgs, tool: "text" },
+};
+
+/** The Bitmap tool armed. */
+export const BitmapToolArmed: Story = {
+  args: { ...baseArgs, tool: "bitmap" },
 };

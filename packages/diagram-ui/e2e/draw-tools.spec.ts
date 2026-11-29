@@ -1,8 +1,9 @@
 /**
  * Real-browser coverage for the draw tools (#187): arming a tool and dragging
  * draws a primitive into the host layer (the live Babylon pointer path, which
- * happy-dom can't run), and the toolbar's draw dropdown arms a shape (a
- * `wa-dropdown` interaction).
+ * happy-dom can't run), the toolbar's draw dropdown arms a shape (a
+ * `wa-dropdown` interaction), and a Text / Bitmap waits on its
+ * `<om-shape-prompt>` dialog (which happy-dom can't mount).
  */
 
 import { test, expect, type Page } from "@playwright/test";
@@ -312,4 +313,160 @@ test("om-split-button emits main and select", async ({ page }) => {
     .click();
   await page.locator('om-split-button wa-dropdown-item[value="ccw"]').click();
   await expect(page.locator(".om-split-status")).toHaveText("select: ccw");
+});
+
+/** Text and string fields of the host-layer shapes, for the finalize specs. */
+function hostShapes(
+  page: Page,
+): Promise<{ kind: string; textString?: unknown; imageSource?: unknown }[]> {
+  return page.evaluate(() => {
+    const el = document.querySelector("om-graphical-layout") as LayoutEl;
+    const layers =
+      el.layout.kind === "icon"
+        ? el.layout.iconLayers
+        : el.layout.diagramLayers;
+    const host = layers.find((l) => l.from === el.layout.className);
+    return host ? host.shapes : [];
+  });
+}
+
+/** Arms a draw tool from the draw chevron menu and drags out a box. */
+async function drawFromMenu(page: Page, kind: "text" | "bitmap") {
+  await page.locator('om-action-panel wa-button[title="Draw shape"]').click();
+  await page
+    .locator(`om-action-panel wa-dropdown-item[value="${kind}"]`)
+    .click();
+  const box = await canvasBox(page);
+  await page.mouse.move(box.x + 70, box.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 200, box.y + 110, { steps: 8 });
+  await page.mouse.up();
+}
+
+/** The prompt's `<wa-dialog>`. Its host has no box of its own, so visibility
+ *  is asserted on the inner `<dialog>`. */
+const PROMPT_DIALOG = "om-graphical-layout om-shape-prompt wa-dialog";
+
+test("a drawn Text commits the typed string once its prompt is confirmed", async ({
+  page,
+}) => {
+  await openLayoutStory(page, WORKBENCH_STORY);
+  const before = await hostShapes(page);
+
+  await drawFromMenu(page, "text");
+  await expect(page.locator(`${PROMPT_DIALOG} dialog`)).toBeVisible();
+  // Nothing lands while the prompt is up.
+  expect((await hostShapes(page)).length).toBe(before.length);
+
+  await page.locator(`${PROMPT_DIALOG} wa-input input`).fill('Pump "A"');
+  await page.keyboard.press("Enter");
+
+  await expect(page.locator(PROMPT_DIALOG)).toHaveCount(0);
+  const after = await hostShapes(page);
+  expect(after.length).toBe(before.length + 1);
+  expect(after.at(-1)).toMatchObject({ kind: "text", textString: 'Pump "A"' });
+});
+
+test("dismissing a drawn Text's prompt drops the draft and stays armed", async ({
+  page,
+}) => {
+  await openLayoutStory(page, WORKBENCH_STORY);
+  const before = await hostShapes(page);
+
+  await drawFromMenu(page, "text");
+  await expect(page.locator(`${PROMPT_DIALOG} dialog`)).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await expect(page.locator(PROMPT_DIALOG)).toHaveCount(0);
+  expect(await hostShapes(page)).toEqual(before);
+  const tool = await page.evaluate(
+    () => (document.querySelector("om-graphical-layout") as LayoutEl).tool,
+  );
+  expect(tool).toBe("text");
+});
+
+test("a drawn Bitmap inlines the picked image as bare base64", async ({
+  page,
+}) => {
+  // A 1×1 PNG.
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9ZmTHc8AAAAASUVORK5CYII=",
+    "base64",
+  );
+  await openLayoutStory(page, WORKBENCH_STORY);
+  const before = await hostShapes(page);
+
+  await drawFromMenu(page, "bitmap");
+  await expect(page.locator(`${PROMPT_DIALOG} dialog`)).toBeVisible();
+  const add = page.locator(`${PROMPT_DIALOG} wa-button[type="submit"]`);
+  await expect(add).toHaveAttribute("disabled", "");
+
+  await page
+    .locator(`${PROMPT_DIALOG} input[type="file"]`)
+    .setInputFiles({ name: "dot.png", mimeType: "image/png", buffer: png });
+  await expect(page.locator(`${PROMPT_DIALOG} img.preview`)).toBeVisible();
+  await add.click();
+
+  await expect(page.locator(PROMPT_DIALOG)).toHaveCount(0);
+  const after = await hostShapes(page);
+  expect(after.length).toBe(before.length + 1);
+  expect(after.at(-1)).toMatchObject({
+    kind: "bitmap",
+    imageSource: png.toString("base64"),
+  });
+});
+
+test("the shape prompt's Cancel answers null", async ({ page }) => {
+  await page.goto(
+    "/iframe.html?id=diagram-ui-shapeprompt--text&viewMode=story",
+    { waitUntil: "networkidle" },
+  );
+  const dialog = page.locator("om-shape-prompt wa-dialog");
+  await expect(dialog.locator("dialog")).toBeVisible();
+  await expect(dialog.locator('wa-button[type="submit"]')).toHaveAttribute(
+    "disabled",
+    "",
+  );
+  await dialog.locator('wa-button:has-text("Cancel")').click();
+  await expect(page.locator(".om-prompt-status")).toHaveText("dismissed");
+});
+
+test("dragging out a Text / Bitmap previews the real primitive", async ({
+  page,
+}) => {
+  await openLayoutStory(page, WORKBENCH_STORY);
+  const count = (tag: string): Promise<number> =>
+    page.evaluate(
+      (t: string) =>
+        document
+          .querySelector("om-graphical-layout")
+          ?.shadowRoot?.querySelectorAll(t).length ?? 0,
+      tag,
+    );
+
+  for (const [kind, tag] of [
+    ["text", "om-text"],
+    ["bitmap", "om-bitmap"],
+  ] as const) {
+    const before = await count(tag);
+    await page.evaluate(
+      (k: string) =>
+        (
+          document.querySelector("om-graphical-layout") as LayoutEl
+        ).setActiveTool(k),
+      kind,
+    );
+    const box = await canvasBox(page);
+    await page.mouse.move(box.x + 70, box.y + 60);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 200, box.y + 110, { steps: 8 });
+    expect(await count(tag)).toBe(before + 1);
+
+    // Release opens the prompt; dismissing it takes the preview away again.
+    await page.mouse.up();
+    await expect(page.locator(`${PROMPT_DIALOG} dialog`)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(PROMPT_DIALOG)).toHaveCount(0);
+    expect(await count(tag)).toBe(before);
+  }
 });

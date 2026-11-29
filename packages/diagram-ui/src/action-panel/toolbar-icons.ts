@@ -74,6 +74,15 @@ export const ellipseIcon = glyph(
   svg`<ellipse cx="12" cy="12" rx="9" ry="6" />`,
 );
 
+export const textIcon = glyph(
+  svg`<path d="M4 7V4h16v3" /><path d="M9 20h6" /><path d="M12 4v16" />`,
+);
+
+export const bitmapIcon = glyph(
+  svg`<rect x="3" y="3" width="18" height="18" rx="2" />
+    <circle cx="9" cy="9" r="2" /><path d="m21 15-5-5L5 21" />`,
+);
+
 export const chevronDownIcon = glyph(svg`<path d="m6 9 6 6 6-6" />`);
 
 export const lineIcon = glyph(
@@ -92,6 +101,10 @@ export function drawToolIcon(kind: DrawKind): TemplateResult {
       return rectangleIcon;
     case "ellipse":
       return ellipseIcon;
+    case "text":
+      return textIcon;
+    case "bitmap":
+      return bitmapIcon;
     case "line":
       return lineIcon;
     case "polygon":

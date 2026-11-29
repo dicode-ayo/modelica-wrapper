@@ -76,7 +76,8 @@ In a Lit/HTML template the same element is just:
 | `<om-grid-axis>` | Grid + coordinate-system extent. |
 | `<om-parameter-panel>` / `<om-parameter-form>` | Model-driven floating parameter card. |
 | `<om-library-tree>` | Virtualized class tree; drag source for place-on-canvas. |
-| `<om-action-panel>` | Toolbar (undo / check / simulate / parameters). |
+| `<om-action-panel>` | Toolbar (check / simulate / parameters / rotate / flip / draw). |
+| `<om-shape-prompt>` | Modal a freshly-drawn Text / Bitmap waits on for its string / image. |
 | `<om-overlay-stack>` | Corner rail that stacks and clamps the floating overlays. |
 | `<om-multibody-root>` | MultiBody 3D preview root (experimental). |
 
@@ -110,6 +111,26 @@ bound. A host that sets `host-managed-keys` (e.g. the VSCode extension, which
 binds shortcuts as native keybindings and dispatches them via
 `runCommandById`) still gets an accurate help dialog, since it reads the same
 registry and keymap regardless of who triggers the dispatch.
+
+## Drawing tools
+
+`setActiveTool(tool)` arms a drawing tool (`select` disarms); the action
+panel's draw split button does the same and mirrors `om-tool-change`. Drawn
+shapes land in the host class's own layer only, never an inherited one, and
+the tool disarms after one shape.
+
+- **Rectangle / Ellipse / Text / Bitmap** draw by press-drag-release. The drag
+  previews as the real primitive and the release snaps it to the grid.
+- **Line / Polygon** draw one vertex per click, finished by a double-click or
+  Enter.
+
+A Text or Bitmap doesn't commit on release: `<om-shape-prompt>` asks for the
+Text's string, or for an image file whose contents the Bitmap inlines as
+base64 `imageSource`. Cancelling the prompt drops the draft and leaves the
+layout untouched. While the prompt is up it emits
+`om-panel-focus-change`, the same focus report `<om-parameter-panel>` emits, so
+a `host-managed-keys` embedder can keep its single-letter shortcuts from firing
+while the user types.
 
 ## Parameter panel
 

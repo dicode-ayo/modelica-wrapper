@@ -196,6 +196,7 @@ class OmWebviewRoot extends LitElement {
         @om-clipboard-request=${this.onClipboardRequest}
         @om-go-to-source=${this.onGoToSource}
         @om-open-diagram-request=${this.onOpenDiagramRequest}
+        @om-panel-focus-change=${this.onPanelFocus}
       ></om-graphical-layout>
       <om-overlay-stack anchor="top-right">
         <om-action-panel

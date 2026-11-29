@@ -9,7 +9,8 @@
  * Simulate, Parameters are plain buttons; Rotate, Flip and Draw are split
  * buttons — the main half does the primary action (rotate cw / flip
  * horizontal / arm the current shape) and the chevron opens a menu to pick the
- * variant (cw·ccw / horizontal·vertical / rectangle·ellipse).
+ * variant (cw·ccw / horizontal·vertical / the shape to draw: rectangle,
+ * ellipse, text, bitmap, line or polygon).
  *
  * Events (bubble + composed):
  *   - `om-action-check` / `-simulate` / `-parameters` — no detail.
@@ -40,7 +41,6 @@ import type { OverlayAnchor } from "../overlay-stack/overlay-stack.component.js"
 
 import {
   drawKindOf,
-  polyKindOf,
   type DrawKind,
   type ToolId,
 } from "../interaction/tools.js";
@@ -90,6 +90,8 @@ export type ActionPanelEventName = keyof ActionPanelEvents;
 const DRAW_LABELS: Record<DrawKind, string> = {
   rectangle: "Rectangle",
   ellipse: "Ellipse",
+  text: "Text",
+  bitmap: "Bitmap",
   line: "Line",
   polygon: "Polygon",
 };
@@ -98,17 +100,21 @@ const DRAW_LABELS: Record<DrawKind, string> = {
 const DRAW_KINDS_ORDERED: readonly DrawKind[] = [
   "rectangle",
   "ellipse",
+  "text",
+  "bitmap",
   "line",
   "polygon",
 ];
 
-/** Tooltip for the main button, naming the gesture each family uses. */
-function drawMainTitle(kind: DrawKind): string {
-  const label = DRAW_LABELS[kind].toLowerCase();
-  return polyKindOf(kind)
-    ? `Draw a ${label} (click to place points, double-click to finish)`
-    : `Draw a ${label} (drag on the canvas)`;
-}
+/** Tooltip for the main button, naming the gesture each tool uses. */
+const DRAW_MAIN_TITLES: Record<DrawKind, string> = {
+  rectangle: "Draw a rectangle (drag on the canvas)",
+  ellipse: "Draw an ellipse (drag on the canvas)",
+  text: "Draw text (drag on the canvas, then type the text)",
+  bitmap: "Draw a bitmap (drag on the canvas, then choose an image)",
+  line: "Draw a line (click to place points, double-click to finish)",
+  polygon: "Draw a polygon (click to place points, double-click to finish)",
+};
 
 const ROTATE_DIRECTIONS: readonly RotateDirection[] = ["cw", "ccw"];
 const FLIP_AXES: readonly FlipAxis[] = ["horizontal", "vertical"];
@@ -298,7 +304,7 @@ export class OmActionPanel extends LitElement {
     const shown = armed ?? this.lastDrawKind;
     return html`<om-split-button
       .mainIcon=${drawToolIcon(shown)}
-      main-title=${drawMainTitle(shown)}
+      main-title=${DRAW_MAIN_TITLES[shown]}
       chevron-title="Draw shape"
       ?active=${armed !== null}
       ?disabled=${this.disabled}
