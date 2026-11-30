@@ -70,6 +70,8 @@ The extension activates when a workspace contains any `*.mo` file.
 
 Every workspace folder loads into one OpenModelica session. When the workspace loads (at startup and after `:reset`), entry files that declare the same top-level class load only once: the first copy found that loads, earlier workspace folders first. The others are skipped, and you get a warning naming the files.
 
+A folder's entry files are its `package.mo` if it has one. Otherwise they are its top-level `.mo` files, plus the `package.mo` of every package directory, at any depth, that isn't inside another package (for example `libs/MyLib/package.mo`). Other `.mo` files in plain subdirectories don't load, and hidden directories (such as `.git`) are skipped.
+
 ## Settings
 
 | Setting | Default | Description |

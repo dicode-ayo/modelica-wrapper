@@ -32,6 +32,11 @@ async function walkAllMoFiles(root: string): Promise<string[]> {
   return out;
 }
 
+async function writeMo(file: string, text: string): Promise<void> {
+  await fsp.mkdir(path.dirname(file), { recursive: true });
+  await fsp.writeFile(file, text);
+}
+
 describe("discoverEntryPoints", () => {
   let tmp: string;
   beforeEach(async () => {
@@ -135,6 +140,51 @@ describe("discoverEntryPoints", () => {
     expect(await discoverEntryPoints([tmp])).toEqual([
       path.join(tmp, "Foo.mo"),
     ]);
+  });
+
+  it("a library nested below a plain directory is an entry point", async () => {
+    await writeMo(
+      path.join(tmp, "libs", "MyLib", "package.mo"),
+      "package MyLib\nend MyLib;\n",
+    );
+    expect(await discoverEntryPoints([tmp])).toEqual([
+      path.join(tmp, "libs", "MyLib", "package.mo"),
+    ]);
+  });
+
+  it("a package.mo inside another package's directory is not an entry point", async () => {
+    await writeMo(
+      path.join(tmp, "libs", "Lib", "package.mo"),
+      "package Lib\nend Lib;\n",
+    );
+    await writeMo(
+      path.join(tmp, "libs", "Lib", "Sub", "package.mo"),
+      "within Lib;\npackage Sub\nend Sub;\n",
+    );
+    expect(await discoverEntryPoints([tmp])).toEqual([
+      path.join(tmp, "libs", "Lib", "package.mo"),
+    ]);
+  });
+
+  it("skips a package.mo under a hidden directory below the top level", async () => {
+    await writeMo(
+      path.join(tmp, "libs", ".cache", "Hidden", "package.mo"),
+      "package Hidden\nend Hidden;\n",
+    );
+    const visible = path.join(tmp, "libs", "MyLib", "package.mo");
+    await writeMo(visible, "package MyLib\nend MyLib;\n");
+    expect(await discoverEntryPoints([tmp])).toEqual([visible]);
+  });
+
+  it("a standalone .mo in a plain subdirectory is not an entry point", async () => {
+    const lib = path.join(tmp, "libs", "MyLib", "package.mo");
+    await writeMo(lib, "package MyLib\nend MyLib;\n");
+    await writeMo(path.join(tmp, "libs", "Foo.mo"), "model Foo\nend Foo;\n");
+    await writeMo(
+      path.join(tmp, "libs", "deeper", "Bar.mo"),
+      "model Bar\nend Bar;\n",
+    );
+    expect(await discoverEntryPoints([tmp])).toEqual([lib]);
   });
 
   it("non-.mo files at root are ignored", async () => {
@@ -257,6 +307,64 @@ describe("deriveEntryPoints", () => {
       "package Hidden\nend Hidden;\n",
     );
     await fsp.writeFile(path.join(tmp, "Foo.mo"), "model Foo\nend Foo;\n");
+    await expectAgreement([tmp]);
+  });
+
+  it("a library nested below a plain directory is an entry point", async () => {
+    const nested = path.join(tmp, "libs", "MyLib", "package.mo");
+    await writeMo(nested, "package MyLib\nend MyLib;\n");
+    await writeMo(
+      path.join(tmp, "libs", "MyLib", "Pump.mo"),
+      "within MyLib;\nmodel Pump\nend Pump;\n",
+    );
+    await writeMo(path.join(tmp, "Foo.mo"), "model Foo\nend Foo;\n");
+    expect(deriveEntryPoints(await walkAllMoFiles(tmp), [tmp]).sort()).toEqual(
+      [nested, path.join(tmp, "Foo.mo")].sort(),
+    );
+    await expectAgreement([tmp]);
+  });
+
+  it("a package.mo inside another package's directory is not an entry point", async () => {
+    await writeMo(
+      path.join(tmp, "libs", "Lib", "package.mo"),
+      "package Lib\nend Lib;\n",
+    );
+    await writeMo(
+      path.join(tmp, "libs", "Lib", "Sub", "package.mo"),
+      "within Lib;\npackage Sub\nend Sub;\n",
+    );
+    await writeMo(
+      path.join(tmp, "libs", "Lib", "Sub", "Deep", "package.mo"),
+      "within Lib.Sub;\npackage Deep\nend Deep;\n",
+    );
+    expect(deriveEntryPoints(await walkAllMoFiles(tmp), [tmp])).toEqual([
+      path.join(tmp, "libs", "Lib", "package.mo"),
+    ]);
+    await expectAgreement([tmp]);
+  });
+
+  it("skips a package.mo under a hidden directory below the top level", async () => {
+    await writeMo(
+      path.join(tmp, "libs", ".cache", "Hidden", "package.mo"),
+      "package Hidden\nend Hidden;\n",
+    );
+    const visible = path.join(tmp, "libs", "MyLib", "package.mo");
+    await writeMo(visible, "package MyLib\nend MyLib;\n");
+    expect(deriveEntryPoints(await walkAllMoFiles(tmp), [tmp])).toEqual([
+      visible,
+    ]);
+    await expectAgreement([tmp]);
+  });
+
+  it("a standalone .mo in a plain subdirectory is not an entry point", async () => {
+    const lib = path.join(tmp, "libs", "MyLib", "package.mo");
+    await writeMo(lib, "package MyLib\nend MyLib;\n");
+    await writeMo(path.join(tmp, "libs", "Foo.mo"), "model Foo\nend Foo;\n");
+    await writeMo(
+      path.join(tmp, "libs", "deeper", "Bar.mo"),
+      "model Bar\nend Bar;\n",
+    );
+    expect(deriveEntryPoints(await walkAllMoFiles(tmp), [tmp])).toEqual([lib]);
     await expectAgreement([tmp]);
   });
 
