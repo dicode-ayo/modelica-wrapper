@@ -6,7 +6,10 @@ import {
   bufferRefusal,
   type StringParseClient,
 } from "../single-entity-file.js";
-import { omcFilenameForDocument } from "../source-provider.js";
+import {
+  omcFilenameForDocument,
+  whileBufferIsSource,
+} from "../source-provider.js";
 
 /**
  * Machinery shared by the diagram and documentation edit controllers: both
@@ -89,6 +92,10 @@ export type ReloadResult = { ok: true } | { ok: false; message: string };
  * draining it there keeps it from reaching a caller queued before the load's
  * turn, and from being misread as a diagnostic against `loadString` itself.
  *
+ * The load runs under {@link whileBufferIsSource}: the buffer already holds
+ * what OMC is about to announce, and reloading it from `listFile` would push
+ * that pretty-print onto the buffer's undo stack between the user's own edits.
+ *
  * `expectedClassName` is the class OMC currently holds for this buffer, the
  * one the caller opened its editor on. The rename screen compares what the
  * buffer declares against it, so a caller that passes anything else turns a
@@ -112,8 +119,10 @@ export async function reloadBufferIntoOmc(
     return { filename, refusal };
   });
   if (refusal !== undefined) return { ok: false, message: refusal };
-  const { result, errorString } = await withErrorBuffer(client, () =>
-    client.loadString({ data, filename, merge: false }),
+  const { result, errorString } = await whileBufferIsSource(document.uri, () =>
+    withErrorBuffer(client, () =>
+      client.loadString({ data, filename, merge: false }),
+    ),
   );
   if (result.success && !looksLikeError(errorString)) return { ok: true };
   return {

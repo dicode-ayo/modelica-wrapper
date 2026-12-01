@@ -222,11 +222,14 @@ Saving goes the same way: the `modelica-source:` `FileSystemProvider` takes the
 buffer on `writeFile` and loads it into OMC, so a save and a reverse sync agree on
 what the class is.
 
-**Known defect** — because each reflect rewrites the whole document and each
-announcement rewrites it again, a single undo can produce two document mutations.
-The undo stack then interleaves the user's gestures with reload artifacts, and
-pressing undo repeatedly walks into stale session states
-([#602](https://github.com/dicode-ayo/modelica-wrapper/issues/602)).
+An editor's own reverse sync does not reload its buffer. The `loadString` runs
+under `whileBufferIsSource`
+([source-provider.ts](../packages/extension/src/source-provider.ts)), so the
+announcement it triggers skips that document's `onDidChangeFile` reload and
+leaves its mtime alone, while `onDidChangeSource` still invalidates every cache
+of the class. Without the hold, the reload would swap in `listFile`'s
+pretty-print as an extra document mutation, and VSCode's undo stack would mix
+that rewrite in with the user's gestures. The stack holds only the user's edits.
 
 ## Sharp edges the design accounts for
 

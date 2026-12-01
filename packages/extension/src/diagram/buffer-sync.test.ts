@@ -10,7 +10,10 @@
 import { runQueued, withErrorBuffer } from "@dicode/omc-client";
 import { describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
+import { createSelfWriteGuard } from "../self-write-guard.js";
 import { renamedClassMessage } from "../single-entity-file.js";
+import { ModelicaSourceProvider } from "../source-provider.js";
+import { WriteVerdicts } from "../write-verdict.js";
 import {
   compareBufferToClass,
   defaultScheduler,
@@ -72,6 +75,42 @@ describe("compareBufferToClass", () => {
 });
 
 describe("reloadBufferIntoOmc", () => {
+  it("broadcasts the class it loads without reloading the buffer it loaded from", async () => {
+    const provider = new ModelicaSourceProvider(
+      () => Promise.reject(new Error("unused")),
+      createSelfWriteGuard(),
+      new WriteVerdicts(),
+    );
+    const reloads: string[] = [];
+    const sources: string[] = [];
+    provider.onDidChangeFile((events) => {
+      for (const e of events) reloads.push(e.uri.toString());
+    });
+    provider.onDidChangeSource((events) => {
+      for (const e of events) sources.push(e.uri.toString());
+    });
+    const client: BufferSyncClient = {
+      parseString: vi.fn(async () => ({ classNames: ["Pkg.Model"] })),
+      getSourceFile: vi.fn(async () => ({ fileName: DOC_URI.toString() })),
+      getErrorString: vi.fn(async () => ({ errorString: "" })),
+      // `OmcClient` announces a mutation inside the call, before it resolves.
+      loadString: vi.fn(() => {
+        provider.notifySourceChanged("Pkg.Model");
+        return Promise.resolve({ success: true });
+      }),
+    };
+
+    const result = await reloadBufferIntoOmc(
+      client,
+      docFor(DOC_URI, "model Model end Model;"),
+      "Pkg.Model",
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(reloads).toEqual([]);
+    expect(sources).toEqual([DOC_URI.toString()]);
+  });
+
   it("drains the screens in their own turn, ahead of the load's clear", async () => {
     const calls: string[] = [];
     const client: BufferSyncClient = {

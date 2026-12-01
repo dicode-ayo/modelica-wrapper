@@ -28,6 +28,15 @@
  *    bumps the per-URI mtime and emits `onDidChangeFile`, so open editors
  *    auto-reload.
  *
+ * Two events carry a change. `onDidChangeFile` is VSCode's reload trigger;
+ * `onDidChangeSource` is the class-invalidation signal and fires for every
+ * changed class. They differ only for a class held by
+ * {@link whileBufferIsSource}: its buffer already holds the text OMC just
+ * loaded, so a reload would only swap in `listFile`'s pretty-print and land
+ * that rewrite on the buffer's undo stack. A held class's mtime stays put too,
+ * since a bumped mtime with no reload reads as "modified on disk" at the next
+ * save.
+ *
  * Conversion from `TextDocumentContentProvider` to `FileSystemProvider`
  * makes the editor buffer writable, which Phase 2's auto-check pipeline
  * depends on (typing into the buffer must be observable via
@@ -69,6 +78,11 @@ export class ModelicaSourceProvider implements vscode.FileSystemProvider {
     vscode.FileChangeEvent[]
   >();
   readonly onDidChangeFile = this._onDidChangeFile.event;
+
+  private readonly _onDidChangeSource = new vscode.EventEmitter<
+    vscode.FileChangeEvent[]
+  >();
+  readonly onDidChangeSource = this._onDidChangeSource.event;
 
   /** Per-URI version counter used as mtime; bumped on write + external invalidate. */
   private readonly versions = new Map<string, number>();
@@ -261,8 +275,7 @@ export class ModelicaSourceProvider implements vscode.FileSystemProvider {
       }
     }
 
-    this.bump(uri);
-    this._onDidChangeFile.fire([{ type: vscode.FileChangeType.Changed, uri }]);
+    this.fireChanged([uri]);
   }
 
   delete(uri: vscode.Uri): void {
@@ -276,7 +289,9 @@ export class ModelicaSourceProvider implements vscode.FileSystemProvider {
   /**
    * External hook: call when OMC mutates a class outside writeFile (e.g.
    * `addComponent`, `addConnection`). Bumps the per-URI mtime and fires
-   * onDidChangeFile so open editors reload from `readFile`.
+   * onDidChangeFile so open editors reload from `readFile`, except for a class
+   * held by {@link whileBufferIsSource}, whose buffer is the change's source.
+   * onDidChangeSource fires for every class either way.
    *
    * Pass `undefined` to invalidate all currently-open `modelica-source:`
    * documents — useful for coarse refreshes after a `loadFile` of a package.
@@ -303,10 +318,10 @@ export class ModelicaSourceProvider implements vscode.FileSystemProvider {
 
   private fireChanged(uris: readonly vscode.Uri[]): void {
     if (uris.length === 0) return;
-    for (const uri of uris) this.bump(uri);
-    this._onDidChangeFile.fire(
-      uris.map((uri) => ({ type: vscode.FileChangeType.Changed, uri })),
-    );
+    const reloads = uris.filter((uri) => !isHeld(uri));
+    for (const uri of reloads) this.bump(uri);
+    if (reloads.length > 0) this._onDidChangeFile.fire(changedEvents(reloads));
+    this._onDidChangeSource.fire(changedEvents(uris));
   }
 
   /** The classes open in a `modelica-source:` buffer. */
@@ -321,6 +336,45 @@ export class ModelicaSourceProvider implements vscode.FileSystemProvider {
 
   private bump(uri: vscode.Uri): void {
     this.versions.set(uri.toString(), Date.now());
+  }
+}
+
+function changedEvents(uris: readonly vscode.Uri[]): vscode.FileChangeEvent[] {
+  return uris.map((uri) => ({ type: vscode.FileChangeType.Changed, uri }));
+}
+
+/**
+ * Ref-counted per class name rather than per URI string: an announcement
+ * rebuilds the URI with {@link sourceUriFor}, which need not string-equal the
+ * URI the buffer was opened under.
+ */
+const heldClasses = new Map<string, number>();
+
+function isHeld(uri: vscode.Uri): boolean {
+  const name = qualifiedNameFromUri(uri);
+  return name !== undefined && heldClasses.has(name);
+}
+
+/**
+ * Run `run` with `uri`'s buffer marked as the source of whatever OMC change it
+ * announces, so the change reaches `onDidChangeSource` without reloading that
+ * buffer through `onDidChangeFile`. The client announces a mutation inside the
+ * call, before its promise settles, so the hold must span the whole call.
+ * Holds nest; a URI outside the `modelica-source:` scheme holds nothing.
+ */
+export async function whileBufferIsSource<T>(
+  uri: vscode.Uri,
+  run: () => Promise<T>,
+): Promise<T> {
+  const name = qualifiedNameFromUri(uri);
+  if (name === undefined) return run();
+  heldClasses.set(name, (heldClasses.get(name) ?? 0) + 1);
+  try {
+    return await run();
+  } finally {
+    const remaining = (heldClasses.get(name) ?? 1) - 1;
+    if (remaining > 0) heldClasses.set(name, remaining);
+    else heldClasses.delete(name);
   }
 }
 
