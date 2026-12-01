@@ -1149,7 +1149,7 @@ describe("class invalidation from a `.mo` change", () => {
   function wireInvalidation() {
     const broadcast = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
     const invalidation = new ClassInvalidationRegistry();
-    publishSourceChanges({ onDidChangeFile: broadcast.event }, invalidation);
+    publishSourceChanges({ onDidChangeSource: broadcast.event }, invalidation);
     const libraryTree = { childrenChanged: vi.fn(), iconChanged: vi.fn() };
     invalidation.register((className) => libraryTree.iconChanged(className));
     // Mirrors `ModelicaSourceProvider.notifySourceChanged(typeName)`: a

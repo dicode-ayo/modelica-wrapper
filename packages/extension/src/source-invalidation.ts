@@ -5,7 +5,7 @@ import { qualifiedNameFromUri } from "./source-provider.js";
 
 /** The source provider's change broadcast, narrowed to what this wiring reads. */
 interface SourceChangeBroadcaster {
-  readonly onDidChangeFile: vscode.Event<vscode.FileChangeEvent[]>;
+  readonly onDidChangeSource: vscode.Event<vscode.FileChangeEvent[]>;
 }
 
 /**
@@ -23,12 +23,16 @@ interface SourceChangeBroadcaster {
  *
  * The argument-less `notifySourceChanged()` announces only the classes open in
  * an editor. It follows class creation, where nothing is cached yet.
+ *
+ * It listens to `onDidChangeSource` rather than `onDidChangeFile`: a buffer
+ * reloaded into OMC by its own editor is left out of the reload broadcast, but
+ * every cache of that class is still stale.
  */
 export function publishSourceChanges(
   source: SourceChangeBroadcaster,
   invalidation: ClassInvalidationRegistry,
 ): vscode.Disposable {
-  return source.onDidChangeFile((events) => {
+  return source.onDidChangeSource((events) => {
     for (const event of events) {
       if (event.type !== vscode.FileChangeType.Changed) continue;
       const className = qualifiedNameFromUri(event.uri);

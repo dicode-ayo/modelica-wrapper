@@ -15,7 +15,11 @@ import { runQueued, withErrorBuffer, type OmcClient } from "@dicode/omc-client";
 
 import { createSelfWriteGuard } from "./self-write-guard.js";
 import type { SelfWriteGuard } from "./self-write-guard.js";
-import { ModelicaSourceProvider, sourceUriFor } from "./source-provider.js";
+import {
+  ModelicaSourceProvider,
+  sourceUriFor,
+  whileBufferIsSource,
+} from "./source-provider.js";
 import { WriteVerdicts } from "./write-verdict.js";
 
 const URI = sourceUriFor("Pkg.M");
@@ -568,5 +572,115 @@ describe("ModelicaSourceProvider: batched change notification", () => {
     provider.notifySourcesChanged([]);
 
     expect(fired).toEqual([]);
+  });
+});
+
+describe("ModelicaSourceProvider: a buffer held as its own change's source", () => {
+  function setup() {
+    const provider = new ModelicaSourceProvider(
+      () => Promise.reject(new Error("unused")),
+      createSelfWriteGuard(),
+      new WriteVerdicts(),
+    );
+    const reloads: string[][] = [];
+    const sources: string[][] = [];
+    provider.onDidChangeFile((events) =>
+      reloads.push(events.map((e) => e.uri.toString())),
+    );
+    provider.onDidChangeSource((events) =>
+      sources.push(events.map((e) => e.uri.toString())),
+    );
+    return { provider, reloads, sources };
+  }
+
+  /** A hold on `uri` that stays open until `release` settles its `run`. */
+  function hold(uri: vscode.Uri, outcome: "resolve" | "reject" = "resolve") {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const held = whileBufferIsSource(uri, async () => {
+      await gate;
+      if (outcome === "reject") throw new Error("load failed");
+    });
+    return { held, release };
+  }
+
+  const X = sourceUriFor("Lib.X").toString();
+  const Y = sourceUriFor("Lib.Y").toString();
+
+  it("skips the reload and the mtime bump, but still broadcasts the class", async () => {
+    const { provider, reloads, sources } = setup();
+    // Opened without the `.mo` suffix: the hold matches by class name.
+    const { held, release } = hold(vscode.Uri.parse("modelica-source:/Lib.X"));
+
+    provider.notifySourcesChanged(["Lib.X", "Lib.Y"]);
+    const stat = await provider.stat(sourceUriFor("Lib.X"));
+    release();
+    await held;
+
+    expect(reloads).toEqual([[Y]]);
+    expect(sources).toEqual([[X, Y]]);
+    expect(stat.mtime).toBe(0);
+  });
+
+  it("fires no reload at all when every changed class is held", async () => {
+    const { provider, reloads, sources } = setup();
+    const { held, release } = hold(sourceUriFor("Lib.X"));
+
+    provider.notifySourceChanged("Lib.X");
+    release();
+    await held;
+
+    expect(reloads).toEqual([]);
+    expect(sources).toEqual([[X]]);
+  });
+
+  it("reloads the class normally once the hold settles", async () => {
+    const { provider, reloads } = setup();
+    const { held, release } = hold(sourceUriFor("Lib.X"));
+    release();
+    await held;
+
+    provider.notifySourceChanged("Lib.X");
+
+    expect(reloads).toEqual([[X]]);
+    expect((await provider.stat(sourceUriFor("Lib.X"))).mtime).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it("releases the hold when its run rejects", async () => {
+    const { provider, reloads } = setup();
+    const { held, release } = hold(sourceUriFor("Lib.X"), "reject");
+    release();
+    await expect(held).rejects.toThrow("load failed");
+
+    provider.notifySourceChanged("Lib.X");
+
+    expect(reloads).toEqual([[X]]);
+  });
+
+  it("keeps the outer hold when a nested one settles", async () => {
+    const { provider, reloads } = setup();
+    const outer = hold(sourceUriFor("Lib.X"));
+    const inner = hold(sourceUriFor("Lib.X"));
+    inner.release();
+    await inner.held;
+
+    provider.notifySourceChanged("Lib.X");
+    outer.release();
+    await outer.held;
+    provider.notifySourceChanged("Lib.X");
+
+    expect(reloads).toEqual([[X]]);
+  });
+
+  it("holds nothing for a URI outside the modelica-source scheme", async () => {
+    await expect(
+      whileBufferIsSource(vscode.Uri.file("/ws/Lib/X.mo"), () =>
+        Promise.resolve("ran"),
+      ),
+    ).resolves.toBe("ran");
   });
 });

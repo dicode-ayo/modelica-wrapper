@@ -2,14 +2,20 @@ import { describe, it, expect, vi } from "vitest";
 import * as vscode from "vscode";
 import { ClassInvalidationRegistry } from "./invalidation.js";
 import { publishSourceChanges } from "./source-invalidation.js";
-import { sourceUriFor } from "./source-provider.js";
+import { createSelfWriteGuard } from "./self-write-guard.js";
+import {
+  ModelicaSourceProvider,
+  sourceUriFor,
+  whileBufferIsSource,
+} from "./source-provider.js";
+import { WriteVerdicts } from "./write-verdict.js";
 
 function makeWiring() {
   const emitter = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
   const invalidation = new ClassInvalidationRegistry();
   const changed = vi.fn();
   invalidation.register(changed);
-  publishSourceChanges({ onDidChangeFile: emitter.event }, invalidation);
+  publishSourceChanges({ onDidChangeSource: emitter.event }, invalidation);
   return {
     fire: (events: vscode.FileChangeEvent[]) => emitter.fire(events),
     changed,
@@ -55,5 +61,26 @@ describe("publishSourceChanges", () => {
     ]);
 
     expect(changed).not.toHaveBeenCalled();
+  });
+
+  it("publishes a class whose own buffer is held out of the reload", async () => {
+    const provider = new ModelicaSourceProvider(
+      () => Promise.reject(new Error("unused")),
+      createSelfWriteGuard(),
+      new WriteVerdicts(),
+    );
+    const invalidation = new ClassInvalidationRegistry();
+    const changed = vi.fn();
+    invalidation.register(changed);
+    publishSourceChanges(provider, invalidation);
+    const reloads = vi.fn();
+    provider.onDidChangeFile(reloads);
+
+    await whileBufferIsSource(sourceUriFor("Lib.A"), async () => {
+      provider.notifySourceChanged("Lib.A");
+    });
+
+    expect(reloads).not.toHaveBeenCalled();
+    expect(changed.mock.calls).toEqual([["Lib.A"]]);
   });
 });
