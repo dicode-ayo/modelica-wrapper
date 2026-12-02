@@ -2,12 +2,13 @@
  * `parseMutationSuccess` treats any non-empty error buffer after a `false` or
  * null answer as failure, stricter than `looksLikeError`. That is only sound
  * if no mutation routed through it succeeds and leaves a warning or
- * notification behind, and if a `false` answer leaves the buffer empty or
- * holding a hard error. The first table sends those wrappers' commands raw,
- * chosen to succeed, and requires an empty buffer afterwards; the call is raw
- * because the wrappers skip the buffer entirely on a `true` answer. The second
- * sends commands OMC refuses with `false`, and requires whatever they leave to
- * read as a hard error.
+ * notification behind, and if a `false` or null answer leaves the buffer
+ * empty or holding a hard error. The first table sends those wrappers'
+ * commands raw, chosen to succeed, and requires an empty buffer afterwards;
+ * the call is raw because the wrappers skip the buffer entirely on a `true`
+ * answer. The second covers every wrapper routed through
+ * `parseMutationSuccess` with a command OMC refuses with `false` or null, and
+ * requires the buffer to be empty or hold only hard errors.
  *
  * Each case gets a fresh, name-randomized package, since every case mutates
  * it.
@@ -143,7 +144,7 @@ const cases: MutationCase[] = [
   },
 ];
 
-const refusals: MutationCase[] = [
+const refusals: Omit<MutationCase, "createdTopLevel">[] = [
   {
     name: "removeComponentModifiers on a component that does not exist",
     command: (pkg) => `removeComponentModifiers(${pkg}.A, "zz", false)`,
@@ -165,7 +166,44 @@ const refusals: MutationCase[] = [
     command: (pkg) =>
       `setComponentProperties(${pkg}.A, p, {false,true,true,false,false}, {""}, {false,false}, {""})`,
   },
+  {
+    name: "moveClassToTop of a class that does not exist",
+    command: (pkg) => `moveClassToTop(${pkg}.Nope)`,
+  },
+  {
+    name: "moveClassToBottom of a class that does not exist",
+    command: (pkg) => `moveClassToBottom(${pkg}.Nope)`,
+  },
+  {
+    name: "setClassComment on a class that does not exist",
+    command: (pkg) => `setClassComment(${pkg}.Nope, "described")`,
+  },
+  {
+    name: "setDocumentationAnnotation on a class that does not exist",
+    command: (pkg) =>
+      `setDocumentationAnnotation(${pkg}.Nope, "<html></html>", "")`,
+  },
+  {
+    name: "removeExtendsModifiers on a class that does not exist",
+    command: (pkg) => `removeExtendsModifiers(${pkg}.Nope, ${pkg}.Base, false)`,
+  },
+  {
+    name: "copyClass of a class that does not exist",
+    command: (pkg) => `copyClass(${pkg}.Nope, "Copied", ${pkg})`,
+  },
+  {
+    name: "newModel into a package that does not exist",
+    command: (pkg) => `newModel(Fresh, ${pkg}.Nope)`,
+  },
 ];
+
+function onlyHardErrors(errorString: string): boolean {
+  return (
+    errorString === "" ||
+    (looksLikeError(errorString) &&
+      !/\b(?:Warning|Notification):/.test(errorString))
+  );
+}
 
 describeIf("mutation error buffers against live OMC", () => {
   let client: OmcClient;
@@ -213,13 +251,17 @@ describeIf("mutation error buffers against live OMC", () => {
   );
 
   it.each(refusals)(
-    "$name leaves the buffer empty or holding a hard error",
+    "$name is refused, leaving the buffer empty or holding only errors",
     async ({ command }) => {
       const reply = await client.call(command(pkg));
       const { errorString } = await client.getErrorString();
 
-      expect(reply.trim()).toBe("false");
-      expect(errorString === "" || looksLikeError(errorString)).toBe(true);
+      // A null answer is OMC's other refusal shape; newModel uses it.
+      expect(["false", ""]).toContain(reply.trim());
+      expect(
+        onlyHardErrors(errorString),
+        `buffer after a refusal: ${errorString}`,
+      ).toBe(true);
     },
   );
 });

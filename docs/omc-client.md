@@ -217,8 +217,8 @@ A mutation wrapper routed through `parseMutationSuccess`
 non-empty buffer is a failure. Reads use `failureReason`'s
 `looksLikeError` instead, because `simulate` and `checkModel` leave warnings
 behind on success; no mutation routed through `parseMutationSuccess` does
-against the pinned OMC, and a `false` answer leaves either nothing or a hard
-error.
+against the pinned OMC, and a `false` or null answer leaves either nothing or a
+hard error.
 [mutation-buffer.integration.test.ts](../packages/omc-client/test/mutation-buffer.integration.test.ts)
 guards that when the OMC pin moves.
 

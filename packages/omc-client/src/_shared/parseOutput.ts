@@ -80,7 +80,7 @@ export async function readFailure(
  * Any non-empty buffer counts as failure, stricter than {@link failureReason}'s
  * {@link looksLikeError}: against the pinned OMC, no mutation routed here
  * succeeds and leaves only a warning or notification behind, and a `false`
- * answer leaves the buffer either empty or holding a hard error.
+ * or null answer leaves the buffer either empty or holding a hard error.
  * `test/mutation-buffer.integration.test.ts` pins both halves against live OMC.
  *
  * `raw` itself can also carry OMC's diagnostic directly — no bool at all,
