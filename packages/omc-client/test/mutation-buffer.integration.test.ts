@@ -256,8 +256,13 @@ describeIf("mutation error buffers against live OMC", () => {
       const reply = await client.call(command(pkg));
       const { errorString } = await client.getErrorString();
 
-      // A null answer is OMC's other refusal shape; newModel uses it.
-      expect(["false", ""]).toContain(reply.trim());
+      const answer = reply.trim();
+      // A null answer is OMC's other refusal shape; newModel uses it. With an
+      // empty buffer, parseMutationSuccess would read it as success.
+      expect(["false", ""]).toContain(answer);
+      if (answer === "") {
+        expect(errorString, "buffer after a null refusal").not.toBe("");
+      }
       expect(
         onlyHardErrors(errorString),
         `buffer after a refusal: ${errorString}`,
