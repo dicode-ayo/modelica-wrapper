@@ -211,12 +211,14 @@ their screens (`parseFile`, `parseString`) under `withErrorBuffer` and discard
 its `errorString`, so a screen's diagnostic is drained in its own turn; then
 `loadString` runs under its own `withErrorBuffer`.
 
-A mutation wrapper's verdict comes from `parseMutationSuccess`
-([parseOutput.ts](../packages/omc-client/src/_shared/parseOutput.ts)):
-a `true` answer is trusted without reading the buffer; after a `false` or null
-answer, any non-empty buffer is a failure. Reads use `failureReason`'s
+A mutation wrapper routed through `parseMutationSuccess`
+([parseOutput.ts](../packages/omc-client/src/_shared/parseOutput.ts)) trusts a
+`true` answer without reading the buffer; after a `false` or null answer, any
+non-empty buffer is a failure. Reads use `failureReason`'s
 `looksLikeError` instead, because `simulate` and `checkModel` leave warnings
-behind on success; no mutation does against the pinned OMC.
+behind on success; no mutation routed through `parseMutationSuccess` does
+against the pinned OMC, and a `false` answer leaves either nothing or a hard
+error.
 [mutation-buffer.integration.test.ts](../packages/omc-client/test/mutation-buffer.integration.test.ts)
 guards that when the OMC pin moves.
 

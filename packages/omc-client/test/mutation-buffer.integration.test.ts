@@ -1,13 +1,13 @@
 /**
- * `parseMutationSuccess` reads any non-empty error buffer after a `false` or
- * null answer as failure, stricter than `looksLikeError`, on the grounds that
- * no mutation routed through it succeeds and leaves only a warning or
- * notification behind. These pin that ground against the live OMC: each case
- * sends, raw, a command one of those wrappers sends, chosen to succeed, and
- * the buffer it leaves must be empty. The raw call matters because the
- * wrappers trust a `true` answer without reading the buffer at all. A failure
- * here after the OMC pin moves means the verdict rule needs `looksLikeError`
- * instead of non-emptiness.
+ * `parseMutationSuccess` treats any non-empty error buffer after a `false` or
+ * null answer as failure, stricter than `looksLikeError`. That is only sound
+ * if no mutation routed through it succeeds and leaves a warning or
+ * notification behind, and if a `false` answer leaves the buffer empty or
+ * holding a hard error. The first table sends those wrappers' commands raw,
+ * chosen to succeed, and requires an empty buffer afterwards; the call is raw
+ * because the wrappers skip the buffer entirely on a `true` answer. The second
+ * sends commands OMC refuses with `false`, and requires whatever they leave to
+ * read as a hard error.
  *
  * Each case gets a fresh, name-randomized package, since every case mutates
  * it.
@@ -17,7 +17,7 @@ import { randomBytes } from "node:crypto";
 
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 
-import { OmcClient, type OmcCommand } from "../src/index.js";
+import { looksLikeError, OmcClient, type OmcCommand } from "../src/index.js";
 import { describeIf } from "./fixtures.js";
 
 function fixtureSource(pkg: string): string {
@@ -143,7 +143,31 @@ const cases: MutationCase[] = [
   },
 ];
 
-describeIf("mutations leave no warning-only buffer", () => {
+const refusals: MutationCase[] = [
+  {
+    name: "removeComponentModifiers on a component that does not exist",
+    command: (pkg) => `removeComponentModifiers(${pkg}.A, "zz", false)`,
+  },
+  {
+    name: "removeComponentModifiers on an inherited parameter",
+    command: (pkg) => `removeComponentModifiers(${pkg}.A, "k", false)`,
+  },
+  {
+    name: "removeElementModifiers on a component that does not exist",
+    command: (pkg) => `removeElementModifiers(${pkg}.User, "zz", false)`,
+  },
+  {
+    name: "deleteClass of a class that does not exist",
+    command: (pkg) => `deleteClass(${pkg}.Nope)`,
+  },
+  {
+    name: "setComponentProperties making a connector component both flow and stream",
+    command: (pkg) =>
+      `setComponentProperties(${pkg}.A, p, {false,true,true,false,false}, {""}, {false,false}, {""})`,
+  },
+];
+
+describeIf("mutation error buffers against live OMC", () => {
   let client: OmcClient;
   let pkg: string;
   let toDelete: string[];
@@ -179,13 +203,23 @@ describeIf("mutations leave no warning-only buffer", () => {
     "$name leaves the error buffer empty",
     async ({ command, createdTopLevel }) => {
       toDelete.push(...(createdTopLevel?.(pkg) ?? []));
-      await client.getErrorString();
 
       const reply = await client.call(command(pkg));
       const { errorString } = await client.getErrorString();
 
-      expect(reply.trim()).not.toBe("false");
+      expect(["true", ""]).toContain(reply.trim());
       expect(errorString).toBe("");
+    },
+  );
+
+  it.each(refusals)(
+    "$name leaves the buffer empty or holding a hard error",
+    async ({ command }) => {
+      const reply = await client.call(command(pkg));
+      const { errorString } = await client.getErrorString();
+
+      expect(reply.trim()).toBe("false");
+      expect(errorString === "" || looksLikeError(errorString)).toBe(true);
     },
   );
 });
