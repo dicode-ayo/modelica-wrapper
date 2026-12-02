@@ -83,7 +83,7 @@ export async function readFailure(
  * leaves the buffer either empty or holding a hard error, and a null refusal
  * always leaves a hard error, since a null answer with an empty buffer reads
  * as success.
- * `test/mutation-buffer.integration.test.ts` pins both halves against live OMC.
+ * `test/mutation-buffer.integration.test.ts` pins these against live OMC.
  *
  * `raw` itself can also carry OMC's diagnostic directly — no bool at all,
  * the whole response is prose (`parse`'s third bullet). `parse`/`expectBool`
