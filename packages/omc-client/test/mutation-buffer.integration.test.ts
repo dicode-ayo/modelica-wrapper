@@ -50,7 +50,7 @@ function fixtureSource(pkg: string): string {
     input Real x;
     output Real y;
   algorithm
-    y = 2 * x;
+    y := 2 * x;
   end F;
 end ${pkg};
 `;
