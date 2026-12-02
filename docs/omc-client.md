@@ -211,6 +211,15 @@ their screens (`parseFile`, `parseString`) under `withErrorBuffer` and discard
 its `errorString`, so a screen's diagnostic is drained in its own turn; then
 `loadString` runs under its own `withErrorBuffer`.
 
+A mutation wrapper's verdict comes from `parseMutationSuccess`
+([parseOutput.ts](../packages/omc-client/src/_shared/parseOutput.ts)):
+a `true` answer is trusted without reading the buffer; after a `false` or null
+answer, any non-empty buffer is a failure. Reads use `failureReason`'s
+`looksLikeError` instead, because `simulate` and `checkModel` leave warnings
+behind on success; no mutation does against the pinned OMC.
+[mutation-buffer.integration.test.ts](../packages/omc-client/test/mutation-buffer.integration.test.ts)
+guards that when the OMC pin moves.
+
 ### Reading a simulation result's row count
 
 A result file's row count is solver-dependent — roughly `numberOfIntervals +
@@ -266,7 +275,7 @@ for `<om-error-state>`'s detail block, which collapses anything over
 ## Validation
 
 Every wrapper runs its OMC response through `parseOutput(schema, data, cmd)`
-([\_shared/parseOutput.ts](../packages/omc-client/src/_shared/parseOutput.ts)),
+([parseOutput.ts](../packages/omc-client/src/_shared/parseOutput.ts)),
 which `safeParse`s against the Zod schema and throws a readable
 `OMC response shape mismatch for <cmd>` if OMC drifts. Mutators additionally
 normalise OMC's inconsistent success encodings (sometimes `true`/`false`,

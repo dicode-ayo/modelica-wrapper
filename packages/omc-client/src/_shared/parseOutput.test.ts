@@ -3,7 +3,7 @@
  * the error buffer. These pin that `parseMutationSuccess` raises that reason
  * as an {@link OmcDiagnosticError}, the same type `readFailure` raises for a
  * read, and that any non-empty buffer counts as failure, a warning-only one
- * included.
+ * included, since no mutation leaves only a warning behind on success.
  */
 
 import { describe, expect, it, vi } from "vitest";
