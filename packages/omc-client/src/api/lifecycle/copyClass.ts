@@ -16,19 +16,10 @@
  * Note the asymmetry: `className` is a TypeName (bare), `newClassName` is a
  * String (quoted), `withIn` is a TypeName again (bare).
  *
- * OMC answers `true` for a copy that landed yet can leave an error behind in
- * its buffer from re-resolving the copy's imports (`Import ... not found in
- * scope <top>.` for an import it cannot resolve). The wrapper clears the
- * buffer before the call, discarding whatever an earlier call left there, so
- * what it reads after a `true` is this copy's own. It reads those messages as
- * structured records, then clears the buffer with `getErrorString()`; the
- * clear is best-effort and its failure changes nothing. When the records are
- * readable, the import complaint and any warning or notification come back as
- * `diagnostic`, and any other error is thrown as an
- * {@link OmcDiagnosticError} whose message says the copy landed. When they
- * are not, the text the clear returns comes back as `diagnostic` unclassified,
- * never thrown. Only when both reads fail does the result carry no
- * `diagnostic`.
+ * OMC answers `true` for a copy that landed yet leaves an unresolved-import
+ * error in its buffer from re-resolving the copy's imports. The wrapper clears
+ * the buffer before the call and drains it after, so that error is attributed
+ * to this call and does not reach the next caller that reads the buffer.
  */
 
 import { z } from "zod";
@@ -76,7 +67,7 @@ export const CopyClassOutputSchema = z.object({
     .string()
     .optional()
     .describe(
-      "OMC error-buffer text left behind a successful copy, e.g. an unresolved import. Absent when the buffer was empty or could not be read.",
+      "Set only after a `true` reply: the messages OMC left in its error buffer (the unresolved-import complaint, warnings), formatted like `getErrorString()` output. Absent when the buffer was empty or could not be read.",
     ),
 });
 export type CopyClassOutput = z.infer<typeof CopyClassOutputSchema>;
@@ -95,12 +86,17 @@ export async function copyClass(
       : `copyClass(${input.source}, ${quote(input.destination)}, ${within})`;
   // Without the clear, a warning an earlier call left behind would come back
   // as this copy's diagnostic.
-  await ctx.getErrorString().catch(() => undefined);
+  const cleared = await ctx.getErrorString().then(
+    () => true,
+    () => false,
+  );
   const raw = await ctx.call(cmd);
   const result = await parseMutationSuccess(ctx, raw, "copyClass");
   // Only a literal `true` skips parseMutationSuccess's own buffer read.
   const diagnostic =
-    asBool(parse(raw)) === true ? await drainedDiagnostic(ctx) : undefined;
+    asBool(parse(raw)) === true
+      ? await drainedDiagnostic(ctx, cleared)
+      : undefined;
   return parseOutput(
     CopyClassOutputSchema,
     diagnostic === undefined ? { result } : { result, diagnostic },
@@ -108,7 +104,7 @@ export async function copyClass(
   );
 }
 
-const UNRESOLVED_IMPORT = /\bImport .+? not found in scope\b/;
+const UNRESOLVED_IMPORT = /^Import .+? not found in scope\b/;
 
 const FAILURE_LEVELS = new Set(["error", "internal"]);
 
@@ -132,11 +128,15 @@ function formatMessage({ info, level, message }: ErrorMessage): string {
  * The copy has landed, so a failed read must not report it as failed. The
  * import complaint is the one error a landed copy is known to leave; any
  * other error is OMC's and is thrown, naming the landed copy so a caller
- * does not retry it. Without records there is nothing to classify by, so the
- * flat text is returned as-is rather than guessed at.
+ * does not retry it. The throw carries every drained record, since the
+ * cleared buffer can no longer give the rest back. When the pre-call clear
+ * failed, the buffer may hold an earlier call's messages, and without records
+ * there is nothing to classify by; either way the text is returned
+ * unclassified rather than thrown as this copy's.
  */
 async function drainedDiagnostic(
   ctx: CallContext,
+  ownsBuffer: boolean,
 ): Promise<string | undefined> {
   const records = await getMessagesStringInternal(ctx).then(
     ({ messages }) => messages,
@@ -147,17 +147,17 @@ async function drainedDiagnostic(
     () => "",
   );
   if (records === undefined) return flat === "" ? undefined : flat;
-  const errors = records.filter(
+  if (records.length === 0) return undefined;
+  const formatted = records.map(formatMessage).join("\n");
+  const unexpected = records.some(
     (record) =>
       FAILURE_LEVELS.has(record.level) &&
       !UNRESOLVED_IMPORT.test(record.message),
   );
-  if (errors.length > 0) {
+  if (ownsBuffer && unexpected) {
     throw new OmcDiagnosticError(
-      `copyClass: the copy landed, but OMC reported: ${errors.map(formatMessage).join("\n")}`,
+      `copyClass: the copy landed, but OMC reported: ${formatted}`,
     );
   }
-  return records.length === 0
-    ? undefined
-    : records.map(formatMessage).join("\n");
+  return formatted;
 }

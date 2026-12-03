@@ -115,14 +115,14 @@ describe("copyClass: the error buffer after OMC's verdict", () => {
     expect(await ctx.getErrorString()).toEqual({ errorString: "" });
   });
 
-  it("throws an error read beside the import complaint, saying the copy landed", async () => {
-    const ctx = bufferedCtx("true\n", [IMPORT_ERROR, UNRELATED_ERROR]);
+  it("throws an error read beside the import complaint with every drained record, saying the copy landed", async () => {
+    const ctx = bufferedCtx("true\n", [IMPORT_ERROR, UNRELATED_ERROR, WARNING]);
 
     await expect(
       copyClass(ctx, { source: "Q.Rel", destination: "RelTop" }),
     ).rejects.toThrow(
       new OmcDiagnosticError(
-        `copyClass: the copy landed, but OMC reported: ${AT} Error: ${UNRELATED_ERROR.message}`,
+        `copyClass: the copy landed, but OMC reported: ${AT} Error: ${IMPORT_ERROR.message}\n${AT} Error: ${UNRELATED_ERROR.message}\n${AT} Warning: ${WARNING.message}`,
       ),
     );
     expect(await ctx.getErrorString()).toEqual({ errorString: "" });
@@ -142,7 +142,7 @@ describe("copyClass: the error buffer after OMC's verdict", () => {
       copyClass(ctx, { source: "Q.Rel", destination: "RelTop" }),
     ).rejects.toThrow(
       new OmcDiagnosticError(
-        `copyClass: the copy landed, but OMC reported: Error: ${UNRELATED_ERROR.message}`,
+        `copyClass: the copy landed, but OMC reported: Error: ${IMPORT_ERROR.message}\nError: ${UNRELATED_ERROR.message}`,
       ),
     );
   });
@@ -178,7 +178,7 @@ describe("copyClass: the error buffer after OMC's verdict", () => {
       copyClass(ctx, { source: "Q.Rel", destination: "RelTop" }),
     ).rejects.toThrow(
       new OmcDiagnosticError(
-        `copyClass: the copy landed, but OMC reported: ${AT} Error: ${translation.message}`,
+        `copyClass: the copy landed, but OMC reported: ${AT} Error: ${IMPORT_ERROR.message}\n${AT} Error: ${translation.message}`,
       ),
     );
   });
@@ -254,22 +254,17 @@ describe("copyClass: the error buffer after OMC's verdict", () => {
     expect(await ctx.getErrorString()).toEqual({ errorString: "" });
   });
 
-  it("still throws a genuine error it read when the clear rejects", async () => {
-    const ctx: CallContext = {
-      call: async (cmd) =>
-        cmd.startsWith("getMessagesStringInternal(")
-          ? messagesReply([IMPORT_ERROR, UNRELATED_ERROR])
-          : "true\n",
-      getErrorString: async () => {
-        throw new Error("transport closed");
-      },
-    };
+  it("still throws a genuine error it read when the clear after the call rejects", async () => {
+    const ctx = bufferedCtx("true\n", [IMPORT_ERROR, UNRELATED_ERROR]);
+    const clear = ctx.getErrorString.getMockImplementation();
+    ctx.getErrorString.mockImplementationOnce(async () => clear?.());
+    ctx.getErrorString.mockRejectedValue(new Error("transport closed"));
 
     await expect(
       copyClass(ctx, { source: "Q.Rel", destination: "RelTop" }),
     ).rejects.toThrow(
       new OmcDiagnosticError(
-        `copyClass: the copy landed, but OMC reported: ${AT} Error: ${UNRELATED_ERROR.message}`,
+        `copyClass: the copy landed, but OMC reported: ${AT} Error: ${IMPORT_ERROR.message}\n${AT} Error: ${UNRELATED_ERROR.message}`,
       ),
     );
   });
@@ -291,6 +286,37 @@ describe("copyClass: the error buffer after OMC's verdict", () => {
       result: true,
       diagnostic: `${AT} Error: ${IMPORT_ERROR.message}`,
     });
+  });
+
+  it("returns a genuine error unclassified when the clear before the call rejects", async () => {
+    const ctx = bufferedCtx("true\n", [UNRELATED_ERROR]);
+    ctx.getErrorString.mockRejectedValueOnce(new Error("transport closed"));
+
+    await expect(
+      copyClass(ctx, { source: "Q.Rel", destination: "RelTop" }),
+    ).resolves.toStrictEqual({
+      result: true,
+      diagnostic: `${AT} Error: ${UNRELATED_ERROR.message}`,
+    });
+    expect(await ctx.getErrorString()).toEqual({ errorString: "" });
+  });
+
+  it("throws an error whose message only mentions an unresolved import mid-text", async () => {
+    const mention: BufferedMessage = {
+      level: "error",
+      kind: "translation",
+      message:
+        "Failed to rebuild the copy: Import Q.X not found in scope Q.Rel.",
+    };
+    const ctx = bufferedCtx("true\n", [mention]);
+
+    await expect(
+      copyClass(ctx, { source: "Q.Rel", destination: "RelTop" }),
+    ).rejects.toThrow(
+      new OmcDiagnosticError(
+        `copyClass: the copy landed, but OMC reported: ${AT} Error: ${mention.message}`,
+      ),
+    );
   });
 
   it("keeps a `true` with no diagnostic when both buffer reads reject", async () => {
