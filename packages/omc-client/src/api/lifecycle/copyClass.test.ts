@@ -6,64 +6,99 @@ import { OmcDiagnosticError } from "../../error-buffer.js";
 
 import { copyClass } from "./copyClass.js";
 
-const IMPORT_ERROR =
-  "[<interactive>:3:5-3:35:writable] Error: Import Modelica.Units.SI not found in scope <top>.\n";
+interface BufferedMessage {
+  level: "error" | "warning" | "notification";
+  kind: string;
+  message: string;
+}
 
-const UNRELATED_ERROR =
-  "[<interactive>:7:3-7:20:writable] Error: Class Q.Gone not found in scope Q.\n";
+const IMPORT_ERROR: BufferedMessage = {
+  level: "error",
+  kind: "translation",
+  message: "Import Modelica.Units.SI not found in scope <top>.",
+};
 
-const WARNING =
-  "[<interactive>:4:5-4:12:writable] Warning: Parameter p has no value,\n  and will use 0.\n";
+const UNRELATED_ERROR: BufferedMessage = {
+  level: "error",
+  kind: "translation",
+  message: "Class Q.Gone not found in scope Q.",
+};
+
+const WARNING: BufferedMessage = {
+  level: "warning",
+  kind: "translation",
+  message: "Parameter p has no value,\n  and will use 0.",
+};
+
+const WARNING_NAMING_ERROR: BufferedMessage = {
+  level: "warning",
+  kind: "translation",
+  message: "Class Q.Error has no value for parameter p.",
+};
+
+/** A `getMessagesStringInternal()` reply in the shape OMC 1.26 prints it. */
+function messagesReply(messages: readonly BufferedMessage[]): string {
+  const records = messages.map(
+    ({ level, kind, message }) => `record OpenModelica.Scripting.ErrorMessage
+    info = record OpenModelica.Scripting.SourceInfo
+    filename = "<interactive>",
+    readonly = false,
+    lineStart = 3,
+    columnStart = 5,
+    lineEnd = 3,
+    columnEnd = 35
+end OpenModelica.Scripting.SourceInfo;,
+    message = ${JSON.stringify(message)},
+    kind = .OpenModelica.Scripting.ErrorKind.${kind},
+    level = .OpenModelica.Scripting.ErrorLevel.${level},
+    id = 0
+end OpenModelica.Scripting.ErrorMessage;`,
+  );
+  return `{${records.join(",")}}\n`;
+}
+
+function errorStringOf(messages: readonly BufferedMessage[]): string {
+  return messages
+    .map(
+      ({ level, message }) =>
+        `[<interactive>:3:5-3:35:writable] ${level.charAt(0).toUpperCase()}${level.slice(1)}: ${message}\n`,
+    )
+    .join("");
+}
 
 /**
- * A context whose buffer is empty before the call and holds `buffered` after
- * it, until a read drains it. `stale` is what an earlier call left there.
+ * A context whose buffer holds `stale` before the call and gains `buffered`
+ * from it. `getMessagesStringInternal()` reads the buffer without clearing
+ * it; `getErrorString()` reads and clears it.
  */
 function bufferedCtx(
   response: string,
-  buffered: string,
-  stale = "",
-): CallContext & { getErrorString: ReturnType<typeof vi.fn> } {
-  let pending = stale;
+  buffered: readonly BufferedMessage[],
+  stale: readonly BufferedMessage[] = [],
+): CallContext & {
+  call: ReturnType<typeof vi.fn>;
+  getErrorString: ReturnType<typeof vi.fn>;
+} {
+  let pending = [...stale];
   return {
-    call: async () => {
-      pending += buffered;
+    call: vi.fn(async (cmd: string) => {
+      if (cmd.startsWith("getMessagesStringInternal(")) {
+        return messagesReply(pending);
+      }
+      pending = [...pending, ...buffered];
       return response;
-    },
+    }),
     getErrorString: vi.fn(async () => {
-      const errorString = pending;
-      pending = "";
+      const errorString = errorStringOf(pending);
+      pending = [];
       return { errorString };
     }),
   };
 }
 
 describe("copyClass: the error buffer after OMC's verdict", () => {
-  it("returns the import-resolution error it drains behind a `true`", async () => {
-    const ctx = bufferedCtx("true\n", IMPORT_ERROR);
-
-    const out = await copyClass(ctx, {
-      source: "Q.Rel",
-      destination: "RelTop",
-    });
-
-    expect(out).toEqual({ result: true, diagnostic: IMPORT_ERROR.trim() });
-    expect(ctx.getErrorString).toHaveBeenCalledTimes(2);
-  });
-
-  it("throws an error drained beside the import complaint, emptying the buffer", async () => {
-    const ctx = bufferedCtx("true\n", IMPORT_ERROR + UNRELATED_ERROR);
-
-    await expect(
-      copyClass(ctx, { source: "Q.Rel", destination: "RelTop" }),
-    ).rejects.toThrow(
-      new OmcDiagnosticError(`copyClass: ${UNRELATED_ERROR.trim()}`),
-    );
-    expect(await ctx.getErrorString()).toEqual({ errorString: "" });
-  });
-
-  it("returns a warning drained beside the import complaint as diagnostic", async () => {
-    const ctx = bufferedCtx("true\n", IMPORT_ERROR + WARNING);
+  it("returns the import-resolution error it reads behind a `true`", async () => {
+    const ctx = bufferedCtx("true\n", [IMPORT_ERROR]);
 
     const out = await copyClass(ctx, {
       source: "Q.Rel",
@@ -72,12 +107,67 @@ describe("copyClass: the error buffer after OMC's verdict", () => {
 
     expect(out).toEqual({
       result: true,
-      diagnostic: `${IMPORT_ERROR.trim()}\n${WARNING.trim()}`,
+      diagnostic: `Error: ${IMPORT_ERROR.message}`,
     });
+    expect(await ctx.getErrorString()).toEqual({ errorString: "" });
+  });
+
+  it("throws an error read beside the import complaint, saying the copy landed", async () => {
+    const ctx = bufferedCtx("true\n", [IMPORT_ERROR, UNRELATED_ERROR]);
+
+    await expect(
+      copyClass(ctx, { source: "Q.Rel", destination: "RelTop" }),
+    ).rejects.toThrow(
+      new OmcDiagnosticError(
+        `copyClass: the copy landed, but OMC reported: Error: ${UNRELATED_ERROR.message}`,
+      ),
+    );
+    expect(await ctx.getErrorString()).toEqual({ errorString: "" });
+  });
+
+  it("throws an unprefixed error record that follows the import complaint", async () => {
+    const translation: BufferedMessage = {
+      level: "error",
+      kind: "translation",
+      message: "Failed to instantiate the copy's\nextends clause.",
+    };
+    const ctx = bufferedCtx("true\n", [IMPORT_ERROR, translation]);
+
+    await expect(
+      copyClass(ctx, { source: "Q.Rel", destination: "RelTop" }),
+    ).rejects.toThrow(/the copy landed, but OMC reported: Error: Failed/);
+  });
+
+  it("returns a warning read beside the import complaint as diagnostic", async () => {
+    const ctx = bufferedCtx("true\n", [IMPORT_ERROR, WARNING]);
+
+    const out = await copyClass(ctx, {
+      source: "Q.Rel",
+      destination: "RelTop",
+    });
+
+    expect(out).toEqual({
+      result: true,
+      diagnostic: `Error: ${IMPORT_ERROR.message}\nWarning: ${WARNING.message}`,
+    });
+  });
+
+  it("returns a warning whose text names a class `Error`, not throwing it", async () => {
+    const ctx = bufferedCtx("true\n", [IMPORT_ERROR, WARNING_NAMING_ERROR]);
+
+    const out = await copyClass(ctx, {
+      source: "Q.Rel",
+      destination: "RelTop",
+    });
+
+    expect(out.result).toBe(true);
+    expect(out.diagnostic).toContain(
+      `Warning: ${WARNING_NAMING_ERROR.message}`,
+    );
   });
 
   it("does not return what an earlier call left in the buffer", async () => {
-    const ctx = bufferedCtx("true\n", "", WARNING);
+    const ctx = bufferedCtx("true\n", [], [WARNING]);
 
     const out = await copyClass(ctx, {
       source: "Q.Rel",
@@ -87,19 +177,8 @@ describe("copyClass: the error buffer after OMC's verdict", () => {
     expect(out).toStrictEqual({ result: true });
   });
 
-  it("omits `diagnostic` when the drained buffer is blank", async () => {
-    const ctx = bufferedCtx("true\n", "\n");
-
-    const out = await copyClass(ctx, {
-      source: "Q.Rel",
-      destination: "RelTop",
-    });
-
-    expect(out).toStrictEqual({ result: true });
-  });
-
-  it("reads the buffer once after a null reply, leaving it to parseMutationSuccess", async () => {
-    const ctx = bufferedCtx("\n", "");
+  it("does not drain again after a null reply, leaving it to parseMutationSuccess", async () => {
+    const ctx = bufferedCtx("\n", []);
 
     const out = await copyClass(ctx, {
       source: "Q.Rel",
@@ -108,11 +187,31 @@ describe("copyClass: the error buffer after OMC's verdict", () => {
 
     expect(out).toStrictEqual({ result: true });
     expect(ctx.getErrorString).toHaveBeenCalledTimes(2);
+    expect(ctx.call).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps a `true` when the drain itself rejects", async () => {
+  it("keeps a `true` with no diagnostic when the message read rejects, still clearing the buffer", async () => {
+    const ctx = bufferedCtx("true\n", [IMPORT_ERROR, UNRELATED_ERROR]);
+    const call = ctx.call.getMockImplementation();
+    ctx.call.mockImplementation(async (cmd: string) => {
+      if (cmd.startsWith("getMessagesStringInternal(")) {
+        throw new Error("transport closed");
+      }
+      return call?.(cmd);
+    });
+
+    await expect(
+      copyClass(ctx, { source: "Q.Rel", destination: "RelTop" }),
+    ).resolves.toStrictEqual({ result: true });
+    expect(await ctx.getErrorString()).toEqual({ errorString: "" });
+  });
+
+  it("keeps a `true` with no diagnostic when the clear rejects", async () => {
     const ctx: CallContext = {
-      call: async () => "true\n",
+      call: async (cmd) =>
+        cmd.startsWith("getMessagesStringInternal(")
+          ? messagesReply([IMPORT_ERROR, UNRELATED_ERROR])
+          : "true\n",
       getErrorString: async () => {
         throw new Error("transport closed");
       },
@@ -120,11 +219,16 @@ describe("copyClass: the error buffer after OMC's verdict", () => {
 
     await expect(
       copyClass(ctx, { source: "Q.Rel", destination: "RelTop" }),
-    ).resolves.toEqual({ result: true });
+    ).resolves.toStrictEqual({ result: true });
   });
 
   it("throws OMC's reason for a `false` with a non-empty buffer", async () => {
-    const ctx = bufferedCtx("false\n", "Error: Class Q.Missing not found.\n");
+    const ctx: CallContext = {
+      call: async () => "false\n",
+      getErrorString: async () => ({
+        errorString: "Error: Class Q.Missing not found.\n",
+      }),
+    };
 
     await expect(
       copyClass(ctx, { source: "Q.Missing", destination: "Copy" }),
@@ -136,16 +240,19 @@ describe("copyClass: the error buffer after OMC's verdict", () => {
 
 describe("OmcClient.copyClass", () => {
   it("leaves nothing in the buffer for the next caller to read", async () => {
-    let buffer = "";
+    let buffer: BufferedMessage[] = [];
     const client = OmcClient.forTransport({
       send: async (cmd) => {
-        if (!cmd.startsWith("getErrorString")) {
-          buffer = IMPORT_ERROR;
-          return "true\n";
+        if (cmd.startsWith("getMessagesStringInternal(")) {
+          return messagesReply(buffer);
         }
-        const reply = JSON.stringify(buffer);
-        buffer = "";
-        return reply;
+        if (cmd.startsWith("getErrorString")) {
+          const reply = JSON.stringify(errorStringOf(buffer));
+          buffer = [];
+          return reply;
+        }
+        buffer = [IMPORT_ERROR];
+        return "true\n";
       },
       close: () => Promise.resolve(),
     });

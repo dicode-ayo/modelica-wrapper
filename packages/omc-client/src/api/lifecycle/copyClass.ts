@@ -19,10 +19,12 @@
  * OMC answers `true` for a copy that landed yet can leave an error behind in
  * its buffer from re-resolving the copy's imports (`Import ... not found in
  * scope <top>.` for an import it cannot resolve). The wrapper clears the
- * buffer before the call, so what it reads afterwards is this copy's own,
- * then drains it after a `true`: the import complaint and any non-error
- * message come back as `diagnostic`, and any other error is thrown as an
- * {@link OmcDiagnosticError}, the buffer left empty either way.
+ * buffer before the call, discarding whatever an earlier call left there, so
+ * what it reads after a `true` is this copy's own. It reads those messages as
+ * structured records and then clears the buffer: the import complaint and any
+ * warning or notification come back as `diagnostic`, and any other error is
+ * thrown as an {@link OmcDiagnosticError} whose message says the copy landed.
+ * If either buffer read fails, the result carries no `diagnostic`.
  */
 
 import { z } from "zod";
@@ -32,10 +34,14 @@ import { modelicaName, modelicaOrOmittedName } from "../../_shared/fields.js";
 import { quote } from "../../_shared/format.js";
 import type { OmcCommand } from "../../commands.js";
 import {
+  getMessagesStringInternal,
+  type ErrorMessage,
+} from "../browsing/getMessagesStringInternal.js";
+import {
   parseMutationSuccess,
   parseOutput,
 } from "../../_shared/parseOutput.js";
-import { OmcDiagnosticError, looksLikeError } from "../../error-buffer.js";
+import { OmcDiagnosticError } from "../../error-buffer.js";
 import { asBool, parse } from "../../parse.js";
 
 export const CopyClassInputSchema = z.strictObject({
@@ -98,36 +104,42 @@ export async function copyClass(
   );
 }
 
-/**
- * Starts each OMC message: a `[file:l:c-l:c:writable]` location prefix, or a
- * bare severity for a message without one. A message's own text can run over
- * several lines, so a newline alone does not separate two messages.
- */
-const MESSAGE_START = /^(?=\[[^\]\n]*\] |(?:Error|Warning|Notification):)/m;
-
 const UNRESOLVED_IMPORT = /\bImport \S+ not found in scope\b/;
 
+const FAILURE_LEVELS = new Set(["error", "internal"]);
+
+function formatMessage({ level, message }: ErrorMessage): string {
+  const label = level.charAt(0).toUpperCase() + level.slice(1);
+  return `${label}: ${message}`;
+}
+
 /**
- * The copy has landed, so a failed drain must not report it as failed. The
+ * The copy has landed, so a failed read must not report it as failed. The
  * import complaint is the one error a landed copy is known to leave; any
- * other error is OMC's and is thrown as a failure.
+ * other error is OMC's and is thrown, naming the landed copy so a caller
+ * does not retry it.
  */
 async function drainedDiagnostic(
   ctx: CallContext,
 ): Promise<string | undefined> {
-  const text = await ctx
-    .getErrorString()
-    .then(({ errorString }) => errorString)
-    .catch(() => "");
-  const messages = text
-    .split(MESSAGE_START)
-    .map((message) => message.trim())
-    .filter((message) => message !== "");
-  const errors = messages.filter(
-    (message) => !UNRESOLVED_IMPORT.test(message) && looksLikeError(message),
+  const read = await getMessagesStringInternal(ctx).then(
+    ({ messages }) => messages,
+    () => undefined,
+  );
+  const cleared = await ctx.getErrorString().then(
+    () => true,
+    () => false,
+  );
+  if (read === undefined || !cleared) return undefined;
+  const errors = read.filter(
+    (record) =>
+      FAILURE_LEVELS.has(record.level) &&
+      !UNRESOLVED_IMPORT.test(record.message),
   );
   if (errors.length > 0) {
-    throw new OmcDiagnosticError(`copyClass: ${errors.join("\n")}`);
+    throw new OmcDiagnosticError(
+      `copyClass: the copy landed, but OMC reported: ${errors.map(formatMessage).join("\n")}`,
+    );
   }
-  return messages.length === 0 ? undefined : messages.join("\n");
+  return read.length === 0 ? undefined : read.map(formatMessage).join("\n");
 }
