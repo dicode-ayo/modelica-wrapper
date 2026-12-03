@@ -16,8 +16,10 @@
  * Note the asymmetry: `className` is a TypeName (bare), `newClassName` is a
  * String (quoted), `withIn` is a TypeName again (bare).
  *
+ * When the class declares an element through an import OMC cannot resolve,
  * OMC answers `true` for a copy that landed yet leaves an unresolved-import
- * error in its buffer from re-resolving the copy's imports. The wrapper clears
+ * error in its buffer from re-resolving that element's type for the new
+ * scope; an import no element uses is not resolved and leaves nothing. The wrapper clears
  * the buffer before the call and drains it after, so that error is attributed
  * to this call and does not reach the next caller that reads the buffer.
  */

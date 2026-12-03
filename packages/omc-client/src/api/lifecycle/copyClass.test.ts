@@ -71,8 +71,8 @@ function errorStringOf(messages: readonly BufferedMessage[]): string {
 
 /**
  * A context whose buffer holds `stale` before the call and gains `buffered`
- * from it. `getMessagesStringInternal()` reads the buffer without clearing
- * it; `getErrorString()` reads and clears it.
+ * from it. As in OMC 1.27.1, `getMessagesStringInternal()` and
+ * `getErrorString()` both read and clear it.
  */
 function bufferedCtx(
   response: string,
@@ -86,7 +86,9 @@ function bufferedCtx(
   return {
     call: vi.fn(async (cmd: string) => {
       if (cmd.startsWith("getMessagesStringInternal(")) {
-        return messagesReply(pending);
+        const reply = messagesReply(pending);
+        pending = [];
+        return reply;
       }
       pending = [...pending, ...buffered];
       return response;
@@ -99,7 +101,42 @@ function bufferedCtx(
   };
 }
 
+/** OMC 1.27.1's reply after copying a `loadString`-loaded `P.Rel` that declares `X.Length x` through `import X = MwNoSuchLib.Units;`. */
+const LIVE_IMPORT_REPLY = `{record OpenModelica.Scripting.ErrorMessage
+    info = record OpenModelica.Scripting.SourceInfo
+    filename = "<fixture:P>",
+    readonly = false,
+    lineStart = 3,
+    columnStart = 5,
+    lineEnd = 3,
+    columnEnd = 33
+end OpenModelica.Scripting.SourceInfo;,
+    message = "Import MwNoSuchLib.Units not found in scope <top>.",
+    kind = .OpenModelica.Scripting.ErrorKind.translation,
+    level = .OpenModelica.Scripting.ErrorLevel.error,
+    id = 70
+end OpenModelica.Scripting.ErrorMessage;}
+`;
+
 describe("copyClass: the error buffer after OMC's verdict", () => {
+  it("prints OMC 1.27.1's import record the way its getErrorString() does", async () => {
+    const ctx: CallContext = {
+      call: async (cmd) =>
+        cmd.startsWith("getMessagesStringInternal(")
+          ? LIVE_IMPORT_REPLY
+          : "true\n",
+      getErrorString: async () => ({ errorString: "" }),
+    };
+
+    await expect(
+      copyClass(ctx, { source: "P.Rel", destination: "W" }),
+    ).resolves.toStrictEqual({
+      result: true,
+      diagnostic:
+        "[<fixture:P>:3:5-3:33:writable] Error: Import MwNoSuchLib.Units not found in scope <top>.",
+    });
+  });
+
   it("returns the import-resolution error it reads behind a `true`", async () => {
     const ctx = bufferedCtx("true\n", [IMPORT_ERROR]);
 
@@ -359,7 +396,9 @@ describe("OmcClient.copyClass", () => {
     const client = OmcClient.forTransport({
       send: async (cmd) => {
         if (cmd.startsWith("getMessagesStringInternal(")) {
-          return messagesReply(buffer);
+          const reply = messagesReply(buffer);
+          buffer = [];
+          return reply;
         }
         if (cmd.startsWith("getErrorString")) {
           const reply = JSON.stringify(errorStringOf(buffer));
