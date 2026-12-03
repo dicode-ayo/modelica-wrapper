@@ -20,7 +20,8 @@
  * its buffer from re-resolving the copy's imports (`Import ... not found in
  * scope <top>.` for an import it cannot resolve). The wrapper drains the
  * buffer after a `true` so that diagnostic does not reach the next reader as
- * if it were its own.
+ * if it were its own, and returns the drained text as `diagnostic` so the
+ * caller still sees it.
  */
 
 import { z } from "zod";
@@ -33,6 +34,7 @@ import {
   parseMutationSuccess,
   parseOutput,
 } from "../../_shared/parseOutput.js";
+import { asBool, parse } from "../../parse.js";
 
 export const CopyClassInputSchema = z.strictObject({
   source: modelicaName.describe(
@@ -58,6 +60,12 @@ export const CopyClassOutputSchema = z.object({
     .describe(
       "True if the copy succeeded; field name `result` is OMC verbatim.",
     ),
+  diagnostic: z
+    .string()
+    .optional()
+    .describe(
+      "OMC error-buffer text left behind a successful copy, e.g. an unresolved import. Absent when OMC left nothing.",
+    ),
 });
 export type CopyClassOutput = z.infer<typeof CopyClassOutputSchema>;
 
@@ -75,9 +83,20 @@ export async function copyClass(
       : `copyClass(${input.source}, ${quote(input.destination)}, ${within})`;
   const raw = await ctx.call(cmd);
   const result = await parseMutationSuccess(ctx, raw, "copyClass");
-  if (result) {
-    // The copy has landed; a failed drain must not report it as failed.
-    await ctx.getErrorString().catch(() => undefined);
-  }
-  return parseOutput(CopyClassOutputSchema, { result }, "copyClass");
+  // Only a literal `true` skips parseMutationSuccess's own buffer read.
+  const diagnostic = asBool(parse(raw)) === true ? await drain(ctx) : undefined;
+  return parseOutput(
+    CopyClassOutputSchema,
+    diagnostic === undefined ? { result } : { result, diagnostic },
+    "copyClass",
+  );
+}
+
+/** The copy has landed; a failed drain must not report it as failed. */
+async function drain(ctx: CallContext): Promise<string | undefined> {
+  const text = await ctx
+    .getErrorString()
+    .then(({ errorString }) => errorString.trim())
+    .catch(() => "");
+  return text === "" ? undefined : text;
 }

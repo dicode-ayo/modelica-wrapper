@@ -2,7 +2,8 @@
  * `copyClass` of a class whose import OMC cannot resolve answers `true` and
  * lands the copy, yet leaves `Import ... not found in scope <top>.` in the
  * error buffer. The wrapper must leave that buffer empty, or the next reader
- * of it picks up a diagnostic that was never its own.
+ * of it picks up a diagnostic that was never its own, and hand the drained
+ * text back as `diagnostic`.
  */
 
 import { randomBytes } from "node:crypto";
@@ -13,7 +14,7 @@ import { OmcClient } from "../src/client.js";
 import { describeIf } from "./fixtures.js";
 
 describeIf("copyClass error buffer (live OMC)", () => {
-  let client: OmcClient;
+  let client: OmcClient | undefined;
   let packageName: string;
   let copyName: string;
 
@@ -39,6 +40,7 @@ end ${packageName};
   });
 
   afterEach(async () => {
+    if (client === undefined) return;
     for (const typeName of [copyName, packageName]) {
       try {
         await client.deleteClass({ typeName });
@@ -47,17 +49,21 @@ end ${packageName};
       }
     }
     await client.close();
+    client = undefined;
   });
 
-  it("lands the copy and leaves the buffer empty", async () => {
-    const { result } = await client.copyClass({
+  it("lands the copy, returns OMC's import error and leaves the buffer empty", async () => {
+    const omc = client;
+    if (omc === undefined) throw new Error("OmcClient.create did not run");
+    const { result, diagnostic } = await omc.copyClass({
       source: `${packageName}.Rel`,
       destination: copyName,
     });
 
     expect(result).toBe(true);
-    expect(await client.getErrorString()).toEqual({ errorString: "" });
-    expect(await client.existClass({ typeName: copyName })).toEqual({
+    expect(diagnostic).toContain("Import");
+    expect(await omc.getErrorString()).toEqual({ errorString: "" });
+    expect(await omc.existClass({ typeName: copyName })).toEqual({
       exists: true,
     });
   });

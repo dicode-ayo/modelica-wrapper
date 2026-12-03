@@ -26,7 +26,7 @@ function bufferedCtx(
 }
 
 describe("copyClass: the error buffer after OMC's verdict", () => {
-  it("drains the import-resolution error OMC leaves behind a `true`", async () => {
+  it("returns the import-resolution error it drains behind a `true`", async () => {
     const ctx = bufferedCtx("true\n", IMPORT_ERROR);
 
     const out = await copyClass(ctx, {
@@ -34,9 +34,31 @@ describe("copyClass: the error buffer after OMC's verdict", () => {
       destination: "RelTop",
     });
 
-    expect(out).toEqual({ result: true });
+    expect(out).toEqual({ result: true, diagnostic: IMPORT_ERROR.trim() });
     expect(ctx.getErrorString).toHaveBeenCalledTimes(1);
-    expect(await ctx.getErrorString()).toEqual({ errorString: "" });
+  });
+
+  it("omits `diagnostic` when the drained buffer is blank", async () => {
+    const ctx = bufferedCtx("true\n", "\n");
+
+    const out = await copyClass(ctx, {
+      source: "Q.Rel",
+      destination: "RelTop",
+    });
+
+    expect(out).toStrictEqual({ result: true });
+  });
+
+  it("reads the buffer once for a null reply, leaving it to parseMutationSuccess", async () => {
+    const ctx = bufferedCtx("\n", "");
+
+    const out = await copyClass(ctx, {
+      source: "Q.Rel",
+      destination: "RelTop",
+    });
+
+    expect(out).toStrictEqual({ result: true });
+    expect(ctx.getErrorString).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a `true` when the drain itself rejects", async () => {
@@ -76,8 +98,12 @@ describe("OmcClient.copyClass", () => {
       close: () => Promise.resolve(),
     });
 
-    await client.copyClass({ source: "Q.Rel", destination: "RelTop" });
+    const out = await client.copyClass({
+      source: "Q.Rel",
+      destination: "RelTop",
+    });
 
+    expect(out.diagnostic).toContain("Import Modelica.Units.SI");
     expect(await client.getErrorString()).toEqual({ errorString: "" });
   });
 });
