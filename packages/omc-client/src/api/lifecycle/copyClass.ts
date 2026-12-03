@@ -18,10 +18,11 @@
  *
  * OMC answers `true` for a copy that landed yet can leave an error behind in
  * its buffer from re-resolving the copy's imports (`Import ... not found in
- * scope <top>.` for an import it cannot resolve). The wrapper drains the
- * buffer after a `true` so that diagnostic does not reach the next reader as
- * if it were its own, and returns the drained text as `diagnostic` so the
- * caller still sees it.
+ * scope <top>.` for an import it cannot resolve). The wrapper clears the
+ * buffer before the call, so what it reads afterwards is this copy's own,
+ * then drains it after a `true`: the import complaint and any non-error
+ * message come back as `diagnostic`, and any other error is thrown as an
+ * {@link OmcDiagnosticError}, the buffer left empty either way.
  */
 
 import { z } from "zod";
@@ -34,6 +35,7 @@ import {
   parseMutationSuccess,
   parseOutput,
 } from "../../_shared/parseOutput.js";
+import { OmcDiagnosticError, looksLikeError } from "../../error-buffer.js";
 import { asBool, parse } from "../../parse.js";
 
 export const CopyClassInputSchema = z.strictObject({
@@ -64,7 +66,7 @@ export const CopyClassOutputSchema = z.object({
     .string()
     .optional()
     .describe(
-      "OMC error-buffer text left behind a successful copy, e.g. an unresolved import. Absent when OMC left nothing.",
+      "OMC error-buffer text left behind a successful copy, e.g. an unresolved import. Absent when the buffer was empty or could not be read.",
     ),
 });
 export type CopyClassOutput = z.infer<typeof CopyClassOutputSchema>;
@@ -81,10 +83,14 @@ export async function copyClass(
     within === ""
       ? `copyClass(${input.source}, ${quote(input.destination)})`
       : `copyClass(${input.source}, ${quote(input.destination)}, ${within})`;
+  // Without the clear, a warning an earlier call left behind would come back
+  // as this copy's diagnostic.
+  await ctx.getErrorString().catch(() => undefined);
   const raw = await ctx.call(cmd);
   const result = await parseMutationSuccess(ctx, raw, "copyClass");
   // Only a literal `true` skips parseMutationSuccess's own buffer read.
-  const diagnostic = asBool(parse(raw)) === true ? await drain(ctx) : undefined;
+  const diagnostic =
+    asBool(parse(raw)) === true ? await drainedDiagnostic(ctx) : undefined;
   return parseOutput(
     CopyClassOutputSchema,
     diagnostic === undefined ? { result } : { result, diagnostic },
@@ -92,11 +98,36 @@ export async function copyClass(
   );
 }
 
-/** The copy has landed; a failed drain must not report it as failed. */
-async function drain(ctx: CallContext): Promise<string | undefined> {
+/**
+ * Starts each OMC message: a `[file:l:c-l:c:writable]` location prefix, or a
+ * bare severity for a message without one. A message's own text can run over
+ * several lines, so a newline alone does not separate two messages.
+ */
+const MESSAGE_START = /^(?=\[[^\]\n]*\] |(?:Error|Warning|Notification):)/m;
+
+const UNRESOLVED_IMPORT = /\bImport \S+ not found in scope\b/;
+
+/**
+ * The copy has landed, so a failed drain must not report it as failed. The
+ * import complaint is the one error a landed copy is known to leave; any
+ * other error is OMC's and is thrown as a failure.
+ */
+async function drainedDiagnostic(
+  ctx: CallContext,
+): Promise<string | undefined> {
   const text = await ctx
     .getErrorString()
-    .then(({ errorString }) => errorString.trim())
+    .then(({ errorString }) => errorString)
     .catch(() => "");
-  return text === "" ? undefined : text;
+  const messages = text
+    .split(MESSAGE_START)
+    .map((message) => message.trim())
+    .filter((message) => message !== "");
+  const errors = messages.filter(
+    (message) => !UNRESOLVED_IMPORT.test(message) && looksLikeError(message),
+  );
+  if (errors.length > 0) {
+    throw new OmcDiagnosticError(`copyClass: ${errors.join("\n")}`);
+  }
+  return messages.length === 0 ? undefined : messages.join("\n");
 }

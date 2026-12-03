@@ -2,8 +2,8 @@
  * `copyClass` of a class whose import OMC cannot resolve answers `true` and
  * lands the copy, yet leaves `Import ... not found in scope <top>.` in the
  * error buffer. The wrapper must leave that buffer empty, or the next reader
- * of it picks up a diagnostic that was never its own, and hand the drained
- * text back as `diagnostic`.
+ * of it picks up a diagnostic that was never its own, and hand the import
+ * complaint back as `diagnostic` rather than throw it.
  */
 
 import { randomBytes } from "node:crypto";
@@ -26,7 +26,7 @@ describeIf("copyClass error buffer (live OMC)", () => {
     const { success } = await client.loadString({
       data: `package ${packageName}
   model Rel
-    import SI = Modelica.Units.SI;
+    import X = MwNoSuchLib_${suffix}.Units;
     Real x;
   equation
     x = 1;
