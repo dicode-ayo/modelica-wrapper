@@ -15,6 +15,12 @@
  *
  * Note the asymmetry: `className` is a TypeName (bare), `newClassName` is a
  * String (quoted), `withIn` is a TypeName again (bare).
+ *
+ * OMC answers `true` for a copy that landed yet can leave an error behind in
+ * its buffer from re-resolving the copy's imports (`Import ... not found in
+ * scope <top>.` for an import it cannot resolve). The wrapper drains the
+ * buffer after a `true` so that diagnostic does not reach the next reader as
+ * if it were its own.
  */
 
 import { z } from "zod";
@@ -68,9 +74,10 @@ export async function copyClass(
       ? `copyClass(${input.source}, ${quote(input.destination)})`
       : `copyClass(${input.source}, ${quote(input.destination)}, ${within})`;
   const raw = await ctx.call(cmd);
-  return parseOutput(
-    CopyClassOutputSchema,
-    { result: await parseMutationSuccess(ctx, raw, "copyClass") },
-    "copyClass",
-  );
+  const result = await parseMutationSuccess(ctx, raw, "copyClass");
+  if (result) {
+    // The copy has landed; a failed drain must not report it as failed.
+    await ctx.getErrorString().catch(() => undefined);
+  }
+  return parseOutput(CopyClassOutputSchema, { result }, "copyClass");
 }
