@@ -21,10 +21,14 @@
  * scope <top>.` for an import it cannot resolve). The wrapper clears the
  * buffer before the call, discarding whatever an earlier call left there, so
  * what it reads after a `true` is this copy's own. It reads those messages as
- * structured records and then clears the buffer: the import complaint and any
- * warning or notification come back as `diagnostic`, and any other error is
- * thrown as an {@link OmcDiagnosticError} whose message says the copy landed.
- * If either buffer read fails, the result carries no `diagnostic`.
+ * structured records, then clears the buffer with `getErrorString()`; the
+ * clear is best-effort and its failure changes nothing. When the records are
+ * readable, the import complaint and any warning or notification come back as
+ * `diagnostic`, and any other error is thrown as an
+ * {@link OmcDiagnosticError} whose message says the copy landed. When they
+ * are not, the text the clear returns comes back as `diagnostic` unclassified,
+ * never thrown. Only when both reads fail does the result carry no
+ * `diagnostic`.
  */
 
 import { z } from "zod";
@@ -104,34 +108,46 @@ export async function copyClass(
   );
 }
 
-const UNRESOLVED_IMPORT = /\bImport \S+ not found in scope\b/;
+const UNRESOLVED_IMPORT = /\bImport .+? not found in scope\b/;
 
 const FAILURE_LEVELS = new Set(["error", "internal"]);
 
-function formatMessage({ level, message }: ErrorMessage): string {
-  const label = level.charAt(0).toUpperCase() + level.slice(1);
-  return `${label}: ${message}`;
+const LEVEL_LABELS: Readonly<Record<string, string>> = {
+  internal: "Internal error",
+  error: "Error",
+  warning: "Warning",
+  notification: "Notification",
+};
+
+/** One record as `getErrorString()` prints it; OMC drops the bracket when no file is attached. */
+function formatMessage({ info, level, message }: ErrorMessage): string {
+  const label =
+    LEVEL_LABELS[level] ?? level.charAt(0).toUpperCase() + level.slice(1);
+  if (info.filename === "") return `${label}: ${message}`;
+  const access = info.readonly ? "readonly" : "writable";
+  return `[${info.filename}:${info.lineStart}:${info.columnStart}-${info.lineEnd}:${info.columnEnd}:${access}] ${label}: ${message}`;
 }
 
 /**
  * The copy has landed, so a failed read must not report it as failed. The
  * import complaint is the one error a landed copy is known to leave; any
  * other error is OMC's and is thrown, naming the landed copy so a caller
- * does not retry it.
+ * does not retry it. Without records there is nothing to classify by, so the
+ * flat text is returned as-is rather than guessed at.
  */
 async function drainedDiagnostic(
   ctx: CallContext,
 ): Promise<string | undefined> {
-  const read = await getMessagesStringInternal(ctx).then(
+  const records = await getMessagesStringInternal(ctx).then(
     ({ messages }) => messages,
     () => undefined,
   );
-  const cleared = await ctx.getErrorString().then(
-    () => true,
-    () => false,
+  const flat = await ctx.getErrorString().then(
+    ({ errorString }) => errorString.trim(),
+    () => "",
   );
-  if (read === undefined || !cleared) return undefined;
-  const errors = read.filter(
+  if (records === undefined) return flat === "" ? undefined : flat;
+  const errors = records.filter(
     (record) =>
       FAILURE_LEVELS.has(record.level) &&
       !UNRESOLVED_IMPORT.test(record.message),
@@ -141,5 +157,7 @@ async function drainedDiagnostic(
       `copyClass: the copy landed, but OMC reported: ${errors.map(formatMessage).join("\n")}`,
     );
   }
-  return read.length === 0 ? undefined : read.map(formatMessage).join("\n");
+  return records.length === 0
+    ? undefined
+    : records.map(formatMessage).join("\n");
 }
