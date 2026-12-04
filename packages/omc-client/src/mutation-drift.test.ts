@@ -144,6 +144,11 @@ async function commandFor(
   const sent: string[] = [];
   const ctx: CallContext = {
     call: (cmd) => {
+      // A buffer read after the reply, like getErrorString, is not the
+      // command the wrapper built.
+      if (cmd.startsWith("getMessagesStringInternal(")) {
+        return Promise.resolve("{}");
+      }
       sent.push(cmd);
       // getComponents needs a parseable list reply, not every other probe's
       // generic "true"; qualifyPath needs a parseable TypeName (a bare

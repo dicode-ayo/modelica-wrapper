@@ -15,9 +15,6 @@
  *                                     OMC 1.26.x — "Class X not found"). Use
  *                                     `newModel` instead (verified below); see
  *                                     coverage.md "Removed wrappers".
- *   copyClass                      — documented but OMC 1.26.1 reports the
- *                                     same "not found" symptom; may have
- *                                     moved to an internal namespace.
  *   renameClass / deleteClass      — work but require create* for setup.
  *   moveClass / moveClassToTop /   — same; require create* for setup.
  *     moveClassToBottom
