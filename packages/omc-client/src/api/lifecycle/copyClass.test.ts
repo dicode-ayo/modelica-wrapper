@@ -71,13 +71,14 @@ function errorStringOf(messages: readonly BufferedMessage[]): string {
 
 /**
  * A context whose buffer holds `stale` before the call and gains `buffered`
- * from it. As in OMC 1.27.1, `getMessagesStringInternal()` and
- * `getErrorString()` both read and clear it.
+ * from it. `getErrorString()` reads and clears it; so does
+ * `getMessagesStringInternal()` when `clearsOnRead`, as in OMC 1.27.1.
  */
 function bufferedCtx(
   response: string,
   buffered: readonly BufferedMessage[],
   stale: readonly BufferedMessage[] = [],
+  { clearsOnRead = true }: { clearsOnRead?: boolean } = {},
 ): CallContext & {
   call: ReturnType<typeof vi.fn>;
   getErrorString: ReturnType<typeof vi.fn>;
@@ -87,7 +88,7 @@ function bufferedCtx(
     call: vi.fn(async (cmd: string) => {
       if (cmd.startsWith("getMessagesStringInternal(")) {
         const reply = messagesReply(pending);
-        pending = [];
+        if (clearsOnRead) pending = [];
         return reply;
       }
       pending = [...pending, ...buffered];
@@ -101,7 +102,10 @@ function bufferedCtx(
   };
 }
 
-/** OMC 1.27.1's reply after copying a `loadString`-loaded `P.Rel` that declares `X.Length x` through `import X = MwNoSuchLib.Units;`. */
+/**
+ * OMC 1.27.1's reply after copying a `loadString`-loaded `P.Rel` that
+ * declares `X.Length x` through `import X = MwNoSuchLib.Units;`.
+ */
 const LIVE_IMPORT_REPLY = `{record OpenModelica.Scripting.ErrorMessage
     info = record OpenModelica.Scripting.SourceInfo
     filename = "<fixture:P>",
@@ -139,6 +143,23 @@ describe("copyClass: the error buffer after OMC's verdict", () => {
 
   it("returns the import-resolution error it reads behind a `true`", async () => {
     const ctx = bufferedCtx("true\n", [IMPORT_ERROR]);
+
+    const out = await copyClass(ctx, {
+      source: "Q.Rel",
+      destination: "RelTop",
+    });
+
+    expect(out).toEqual({
+      result: true,
+      diagnostic: `${AT} Error: ${IMPORT_ERROR.message}`,
+    });
+    expect(await ctx.getErrorString()).toEqual({ errorString: "" });
+  });
+
+  it("empties a buffer that reading its records leaves intact", async () => {
+    const ctx = bufferedCtx("true\n", [IMPORT_ERROR], [], {
+      clearsOnRead: false,
+    });
 
     const out = await copyClass(ctx, {
       source: "Q.Rel",

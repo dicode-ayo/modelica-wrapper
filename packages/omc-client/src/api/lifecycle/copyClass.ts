@@ -19,9 +19,10 @@
  * When the class declares an element through an import OMC cannot resolve,
  * OMC answers `true` for a copy that landed yet leaves an unresolved-import
  * error in its buffer from re-resolving that element's type for the new
- * scope; an import no element uses is not resolved and leaves nothing. The wrapper clears
- * the buffer before the call and drains it after, so that error is attributed
- * to this call and does not reach the next caller that reads the buffer.
+ * scope; an import no element uses is not resolved and leaves nothing. The
+ * wrapper clears the buffer before the call and drains it after, so that
+ * error is attributed to this call and does not reach the next caller that
+ * reads the buffer.
  */
 
 import { z } from "zod";
@@ -117,7 +118,10 @@ const LEVEL_LABELS: Readonly<Record<string, string>> = {
   notification: "Notification",
 };
 
-/** One record as `getErrorString()` prints it; OMC drops the bracket when no file is attached. */
+/**
+ * One record as `getErrorString()` prints it; OMC drops the bracket when no
+ * file is attached.
+ */
 function formatMessage({ info, level, message }: ErrorMessage): string {
   const label =
     LEVEL_LABELS[level] ?? level.charAt(0).toUpperCase() + level.slice(1);

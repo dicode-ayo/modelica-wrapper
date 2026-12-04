@@ -2,9 +2,10 @@
  * `copyClass` of a class that declares an element through an import OMC
  * cannot resolve answers `true` and lands the copy, yet leaves
  * `Import ... not found in scope <top>.` in the error buffer. An import the
- * class never uses is not resolved, so the copy leaves no error. The wrapper must leave that buffer empty, or the next reader
- * of it picks up a diagnostic that was never its own, and hand the import
- * complaint back as `diagnostic` rather than throw it.
+ * class never uses is not resolved, so the copy leaves no error. The wrapper
+ * must leave that buffer empty, or the next reader of it picks up a
+ * diagnostic that was never its own, and hand the import complaint back as
+ * `diagnostic` rather than throw it.
  */
 
 import { randomBytes } from "node:crypto";
