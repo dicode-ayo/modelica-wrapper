@@ -21,11 +21,11 @@
     "@dicode/ui-common": "workspace:*"
   },
   "devDependencies": {
-    "@storybook/html": "^10.6.9",
-    "@storybook/web-components": "^10.6.9",
-    "@storybook/web-components-vite": "^10.6.9",
+    "@storybook/html": "^11.0.2",
+    "@storybook/web-components": "^11.0.2",
+    "@storybook/web-components-vite": "^11.0.2",
     "@types/node": "^24.19.4",
-    "storybook": "^10.6.9",
+    "storybook": "^11.0.2",
     "typescript": "^5.9.3",
     "vite": "^8.3.8"
   }
